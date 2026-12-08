@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "module-classification-a1-v4-implementation-receipt-v1",
+  "oracleDigest": "83e468f859d7e4f14adfd677ba30d59deeb6b66fb271e8bffd30da1ea1c5b0c6",
+  "fixtureDigest": "693eb406f5742e84d250e50daf674ef019cdea2867ec22352a6267cf6ea35100",
+  "productionPolicyDigest": "9ed6ddc41b8b97d85060cbca0148350245550885be599321fd490a35900a9abe",
+  "evaluationDigest": "18db02647a65dadf020c7aa1e38a893e8f73f3b9b977b2f753059f547fcc9b4d",
+  "runtimeIdentity": {
+    "node": "v24.18.0",
+    "platform": "win32",
+    "architecture": "x64",
+    "napi": "10"
+  },
+  "aggregateCounts": {
+    "correct anchor behavior": 29,
+    "correct member behavior": 23,
+    "correct shared/platform behavior": 0,
+    "correct multi-membership": 7,
+    "correct ambiguity preservation": 5,
+    "correct technical behavior": 6,
+    "correct non-eligible separation": 2,
+    "correct unsupported-boundary behavior": 4,
+    "false merge": 3,
+    "false split": 0,
+    "invented classification": 0,
+    "missing justified classification": 1
+  },
+  "cases": [
+    { "caseId": "A1-C01", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-C02", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_MEMBERSHIP_MISMATCH:utility-shared", "A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-C03", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_DETERMINISTIC_ORDER_EXPECTATION_MISMATCH"] },
+    { "caseId": "A1-C04", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-C05", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-C06", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_DETERMINISTIC_ORDER_EXPECTATION_MISMATCH", "A1_MEMBERSHIP_MISMATCH:target-resolved", "A1_MODULE_SET_MISMATCH", "A1_SUBJECT_MODULE_SET_MISMATCH:target-resolved"] },
+    { "caseId": "A1-C07", "comparisonState": "SATISFIED", "mismatchReasonCodes": [] },
+    { "caseId": "A1-C08", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-C09", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_DETERMINISTIC_ORDER_EXPECTATION_MISMATCH", "A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-C10", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_MODULE_SET_MISMATCH"] },
+    { "caseId": "A1-C11", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_DETERMINISTIC_ORDER_EXPECTATION_MISMATCH", "A1_MEMBERSHIP_MISMATCH:package-alpha", "A1_MEMBERSHIP_MISMATCH:package-beta", "A1_SUBJECT_MODULE_SET_MISMATCH:package-alpha", "A1_SUBJECT_MODULE_SET_MISMATCH:package-beta"] },
+    { "caseId": "A1-C12", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_DETERMINISTIC_ORDER_EXPECTATION_MISMATCH", "A1_MEMBERSHIP_MISMATCH:service-alpha", "A1_MEMBERSHIP_MISMATCH:service-beta", "A1_SUBJECT_MODULE_SET_MISMATCH:service-alpha", "A1_SUBJECT_MODULE_SET_MISMATCH:service-beta", "A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-X01", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_DETERMINISTIC_ORDER_EXPECTATION_MISMATCH", "A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-X02", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_TECHNICAL_SET_MISMATCH"] },
+    { "caseId": "A1-X03", "comparisonState": "EVALUATOR_UNSUPPORTED", "mismatchReasonCodes": ["A1_MODULE_SET_MISMATCH"] },
+    { "caseId": "A1-X04", "comparisonState": "PARTIALLY_SATISFIED", "mismatchReasonCodes": ["A1_TECHNICAL_SET_MISMATCH"] }
+  ]
+}

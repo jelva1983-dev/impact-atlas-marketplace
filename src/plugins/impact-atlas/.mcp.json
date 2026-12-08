@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "impact-atlas": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/server/stdio-server.cjs"
+      ],
+      "cwd": "${PLUGIN_ROOT}",
+      "startup_timeout_sec": 15,
+      "tool_timeout_sec": 120,
+      "default_tools_approval_mode": "writes"
+    }
+  }
+}

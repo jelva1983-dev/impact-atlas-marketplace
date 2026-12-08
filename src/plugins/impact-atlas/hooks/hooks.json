@@ -1,0 +1,20 @@
+{
+  "description": "Optional authorization-gated refresh of application-owned local Impact Atlas state.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/refresh.cjs\"",
+            "commandWindows": "node \"%PLUGIN_ROOT%\\hooks\\refresh.cjs\"",
+            "timeout": 8,
+            "statusMessage": "Refreshing Impact Atlas",
+            "additionalContextLimit": 300
+          }
+        ]
+      }
+    ]
+  }
+}

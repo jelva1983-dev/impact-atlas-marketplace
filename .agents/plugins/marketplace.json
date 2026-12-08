@@ -1,0 +1,20 @@
+{
+  "name": "impact-atlas-marketplace",
+  "interface": {
+    "displayName": "Impact Atlas"
+  },
+  "plugins": [
+    {
+      "name": "impact-atlas",
+      "source": {
+        "source": "local",
+        "path": "./plugins/impact-atlas"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

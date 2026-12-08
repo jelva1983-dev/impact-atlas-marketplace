@@ -1,0 +1,32 @@
+{
+  "name": "impact-atlas",
+  "version": "0.1.0",
+  "description": "Evidence-backed dependency and change-impact analysis for Codex.",
+  "author": {
+    "name": "Impact Atlas Contributors"
+  },
+  "keywords": [
+    "dependency-graph",
+    "impact-analysis",
+    "code-intelligence",
+    "codex"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Impact Atlas",
+    "shortDescription": "Trace code and data change impact.",
+    "longDescription": "Uses evidence-backed dependency analysis and explicit completeness reporting to help Codex scope project changes.",
+    "developerName": "Impact Atlas Contributors",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write local Atlas state"
+    ],
+    "defaultPrompt": [
+      "Analyze this change with Impact Atlas.",
+      "Trace the dependency path between these entities.",
+      "Refresh Atlas and report incomplete coverage."
+    ]
+  }
+}

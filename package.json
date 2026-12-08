@@ -1,0 +1,48 @@
+{
+  "name": "impact-atlas",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "description": "Evidence-backed project dependency and change-impact engine for developers and AI agents.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "bin": {
+    "atlas": "./dist/cli/index.js",
+    "atlas-mcp": "./dist/adapters/mcp/stdio-server.js"
+  },
+  "exports": {
+    ".": "./dist/core/index.js",
+    "./mcp-contracts": "./dist/adapters/mcp/tool-contracts.js",
+    "./mcp": "./dist/adapters/mcp/index.js",
+    "./database": "./dist/adapters/database/index.js",
+    "./sqlite": "./dist/adapters/sqlite/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/package-plugin.mjs",
+    "test": "vitest run --config config/vitest.config.ts",
+    "lint": "tsc -p config/tsconfig.check.json --noEmit --pretty false",
+    "check": "npm run lint && npm test && npm run build",
+    "verify:mcp": "node scripts/verify-mcp.mjs",
+    "verify:cli": "node scripts/verify-cli.mjs",
+    "verify:a6-closure": "node scripts/run-a6-diagnostic-closure.mjs",
+    "native:prepare-node-kit": "node scripts/prepare-windows-native-node-kit.mjs",
+    "native:build": "node scripts/build-windows-native.mjs",
+    "atlas": "node dist/cli/index.js"
+  },
+  "dependencies": {
+    "@codincod/codemirror-lang-kotlin": "0.1.1",
+    "@lezer/java": "1.1.5",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "smol-toml": "1.7.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "esbuild": "^0.28.1",
+    "node-gyp": "13.0.1",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.10"
+  }
+}

@@ -1,0 +1,152 @@
+# Input coverage and optional test-call evidence
+
+Run `atlas_status` for the authorized project and chosen profile. On first indexing,
+`atlas_refresh` and CLI `index` return `inputCoverage` using the full inventory
+before receipt truncation. Status returns the same grouping. Check `byCause`,
+`groups`, `otherGroups`, `otherInputs`, `byExtractor` and `failureExamples`.
+Groups prioritize source and configuration and include a top-level area, format,
+reason and example. They describe discovered inputs only. Ignored paths and
+missing dependencies may be absent. A build or cache exclusion still has
+unknown impact. Parser errors can overlap with other counts.
+
+## Diagnostics for a selected change
+
+Run `atlas_impact` with an exact symbol in `paths` and
+`workflow: {"kind":"files","inspect":"sites"}` to get file and line evidence
+for open sites. Set `inspect` to `deep` for a bounded TypeScript resolution
+pass or to trace supported Kotlin path values. Add up to eight exact indexed
+paths in `inspectFiles` when you know a relevant helper outside the impact
+page. For Kotlin, include the file that returns the request object if needed.
+The CLI accepts the same options through
+`atlas diagnose "src/service.ts#run" --files --inspect deep --inspect-file src/factory.ts`.
+
+Read `siteAnalysis` alongside the normal impact files and test results. An
+observed call records one imported test observation. A candidate from scoped
+analysis needs verification before it can support a dependency claim. Kotlin
+address candidates identify a source value. Confirm the transport and server
+route with separate graph or source evidence. Source inspection leaves the
+stored graph unchanged.
+
+Each request covers up to 12 selected paths, with up to 12 additional
+TypeScript source dependencies in deep mode. It admits up to 1 MiB per file
+and 4 MiB of source altogether. The receipt gives the distinct source files
+opened directly by the pass, omitted files from the selected impact page and
+dependency candidates beyond the budget. Each page holds up to 96 sites. Pass
+`nextSiteOffset` as `inspectSiteOffset` or `--inspect-site-offset` with
+the same generation and options to read the next page. Use narrower selectors
+if the report shows unexamined files.
+
+An Android test with `httpContractTest: true` checks a path through a
+substituted transport registered on the same client as the indexed HTTP
+operation. The edge has static `may` evidence. A direct route selection
+prioritizes those tests, while a downstream selection reports them as
+contract checks. An imported test observation still describes only its run.
+
+The inspection reports TypeScript syntax diagnostics with compiler codes
+and exact positions. Missing workspace imports use the selected project's
+module resolver. Other extractor issues identify the reporting extractor.
+Use the project's compiler and tests to evaluate behavior and complete
+diagnostics across the project.
+
+## PostgreSQL connections
+
+A project can declare connection roles in its root `package.json`.
+The declaration refers to the source catalog root, the initial namespace,
+and an environment variable name. Atlas uses the variable name from the
+local driver declaration and never reads the connection string.
+
+```json
+{
+  "impactAtlas": {
+    "postgresConnections": [
+      {
+        "variable": "INVENTORY_URL",
+        "profile": "node:development",
+        "migrationRoot": "supabase",
+        "defaultNamespace": "inventory"
+      }
+    ]
+  }
+}
+```
+
+Atlas uses a unique catalog for the declared root and links literal queries
+on a local `pg.Client` or `pg.Pool` initialized with
+`{ connectionString: process.env.INVENTORY_URL }`. An immutable local
+alias or a zero-argument factory returning that client can establish the same
+binding. Unknown connection overrides, shadowed, reassigned, or escaped
+clients leave their binding open. The graph records the declared catalog
+binding as conditional source evidence.
+
+## Optional test traces
+
+Indexing never runs tests. A trusted local runner can report directly observed
+calls to the existing MCP connection. Only import traces from test runs you
+trust and that passed. The client attests to the test execution. Atlas checks
+the current generation, profile, test identity, exact source spans, call syntax
+and executable bodies. It cannot authenticate the execution or infer production
+coverage. Files outside the project are never opened by the MCP import.
+
+Use `atlas_refresh` with `root`, the same `profiles` and `testTrace`, without
+`mode` or `sourceLink`. The trace contains `generation`, `profile`, `testPath`,
+`runId` and `calls`. Each pair has `site` and `target` objects with `path`,
+`startLine`, `startColumn`, `endLine` and `endColumn`. Coordinates are
+one-based UTF-16 positions with an exclusive end. Paths are workspace-relative.
+The site needs a unique indexed call or member-call signature reference.
+Where no such anchor exists, the optional `owner` span must match the nearest
+indexed function or method whose body contains the exact call. Profile guards
+and ambiguous anchors block this fallback. The target requires a unique
+indexed function or method declaration. The Vitest option `sites` restricts
+instrumentation to a list of exact source spans.
+Ungrounded or ambiguous input rejects the whole run. JavaScript and TypeScript
+have source syntax validators. Other languages require equivalent validators.
+
+Reusing the same generation, profile, test and run ID replaces the prior report.
+To withdraw it explicitly, send the same identifiers with `calls: []`.
+Limits are 256 pairs per request, 128 source files, 2 MiB of source per file,
+16 MiB per request and 4,096 pairs or 2 MiB of JSON per generation.
+SQLite schema 8 stores observations separately. They survive reconnects,
+become inactive on stale sources and do not carry over to another generation.
+
+Check `testObservations` in status. In `atlas_impact` files mode,
+`graphCoverage.observedCalls` counts distinct site/profile/target pairs touching
+the selected symbols and includes up to three examples. Static candidates,
+unresolved totals and production reachability are evaluated independently.
+In `atlas_path`, request `allowedRelations: ["observed_call"]` to see a
+direct runtime edge. Its confidence is `observed`. Its static path certainty
+is at most `may`.
+
+## Collecting from Vitest
+
+Only run this in a trusted test environment. Build Atlas first. Load its
+`dist/adapters/testing/vitest-trace.js` module in the local runner. Obtain
+the fresh `AtlasIndex` for the exact root and profile from
+`LocalAtlasDaemon.readLatestCurrent(root, profiles)` with a read-only
+`SqliteAtlasStore` for that project's state database. Supply the Vite plugin
+in a single isolated Vitest project and select the one test file.
+
+```js
+const plugin = vitestTracePlugin(index, {
+  profile, testPath, runId, callerPaths, targetPaths, output
+})
+const runner = await startVitest('test', [testPath], {
+  root, config: false, run: true, watch: false, maxWorkers: 1, include: [testPath]
+}, {plugins: [plugin]})
+await runner.close()
+```
+
+Use the project's normal trusted configuration if aliases or setup are needed.
+`output` must be a new absolute path outside the source tree. After a successful
+test process exit, pass the JSON contents as `testTrace`. The plugin checks
+the hashes of transformed inputs and registers original function identities.
+It observes calls in the selected suite's hook window. The plugin emits no
+report when there are no eligible hits and warns with `no_observations`.
+Keep previous evidence in this case. Never submit a synthetic empty trace.
+Use separate output files per run.
+
+The collector supports named top-level and function-body declarations, simple object literal
+methods, function-valued properties, and ordinary class instance methods.
+It can trace direct calls and simple member access with an optional receiver.
+Computed names, optional methods, dynamically replaced implementations and
+unindexed callbacks may be missed. Instrumentation changes the execution
+environment. Run the normal tests separately and compare the results.

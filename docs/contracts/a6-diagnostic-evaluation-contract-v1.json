@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "impact-atlas.a6-diagnostic-evaluation-contract.v1",
+  "evaluatorVersion": "a6-diagnostic-evaluator-v1",
+  "purpose": "Freeze how A2 evaluates A6 generic relation-diagnostic claims without acquiring or tuning against an A2 corpus.",
+  "bindings": {
+    "taxonomyVersion": "mechanical-relation-taxonomy-v4",
+    "producerSetVersion": "built-in-relation-producers-v6",
+    "boundsVersion": "adr-0007-v1",
+    "corpusPolicyVersion": "generic-dependency-store-v2",
+    "oracleFixtureIdentityRequired": true,
+    "nodeRuntimeIdentityRequired": true
+  },
+  "corpusIndependence": {
+    "referenceCorpusRole": "development_reference_only",
+    "minimumIndependentlyGovernedRealCorpora": 2,
+    "minimumCalibrationDevelopmentVisibleCorpora": 1,
+    "minimumIndependentlyGovernedHeldOutCorpora": 1,
+    "calibrationAndHeldOutMustBeDifferentRepositories": true,
+    "thresholdsFrozenAfterCalibrationBeforeHeldOut": true,
+    "freezeIdentityBeforeEvaluation": true,
+    "a2OwnsProvenanceLicenseAndSanitization": true,
+    "postHocConsumerSpecificRulesAllowed": false,
+    "heldOutCorpusMayTuneProduct": false,
+    "heldOutResultsMayBackFitThresholds": false,
+    "exposedHeldOutCorpusPermanentlyDevelopmentVisible": true,
+    "a2CorpusIsA6ProductStateDependency": false
+  },
+  "truthMetrics": [
+    "exact_total_reconciliation",
+    "primary_reason_oracle_agreement_when_annotated",
+    "incorrect_mechanical_reason_assignment_count_and_rate",
+    "unattributed_count_and_rate",
+    "producer_coverage",
+    "deterministic_digest_reproduction",
+    "overflow_and_truncation_occurrence",
+    "corpus_false_exclusion_and_false_admission",
+    "privacy_leakage_zero",
+    "registry_and_bounds_compliance"
+  ],
+  "antiMetrics": [
+    "lower_raw_unknown_count",
+    "larger_graph",
+    "more_edges",
+    "more_attributed_attempts_alone",
+    "more_reason_codes",
+    "more_exemplars",
+    "lower_unattributed_without_reason_correctness",
+    "reference_corpus_only_improvement"
+  ],
+  "semanticSeparation": {
+    "mechanicalAttributionCorrectnessProvesResolverNeed": false,
+    "diagnosticEvaluationSeparatedFromNewSemanticCapability": true
+  },
+  "hardFailureRules": {
+    "heldOutTuningContamination": "FAIL",
+    "referenceCorpusAsSoleAcceptanceCorpus": "FAIL",
+    "lowerUnknownCountAsQuality": "FAIL",
+    "mechanicalReasonInterpretedAsDefect": "FAIL",
+    "missingOracle": "INCOMPLETE",
+    "unreviewedCorpusProvenance": "FAIL",
+    "consumerSpecificRegistryRule": "FAIL",
+    "aggregateOnlyCorrectness": "FAIL",
+    "hiddenOverflow": "FAIL",
+    "versionMismatch": "FAIL",
+    "anyPrivacyLeak": "FAIL"
+  }
+}

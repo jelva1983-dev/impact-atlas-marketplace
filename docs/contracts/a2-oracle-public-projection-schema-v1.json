@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:impact-atlas:a2:oracle-public-projection:v1",
+  "title": "Impact Atlas A2 privacy-safe oracle projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "oracleVersion",
+    "corpusIdentity",
+    "corpusGenerationIdentity",
+    "identities",
+    "semanticProfile",
+    "eligibleUnitCount",
+    "items",
+    "exclusions",
+    "provenance"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "impact-atlas.a2-oracle-public-projection.v1"
+    },
+    "oracleVersion": { "$ref": "#/$defs/safeCode" },
+    "corpusIdentity": { "$ref": "#/$defs/privateIdentity" },
+    "corpusGenerationIdentity": { "$ref": "#/$defs/privateIdentity" },
+    "identities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonicalDevelopmentIdentity",
+        "verifiedProductIdentity",
+        "evaluatorIdentity",
+        "oracleIdentity",
+        "corpusGenerationIdentity"
+      ],
+      "properties": {
+        "canonicalDevelopmentIdentity": { "$ref": "#/$defs/gitIdentity" },
+        "verifiedProductIdentity": { "$ref": "#/$defs/gitIdentity" },
+        "evaluatorIdentity": { "$ref": "#/$defs/digest" },
+        "oracleIdentity": { "$ref": "#/$defs/digest" },
+        "corpusGenerationIdentity": { "$ref": "#/$defs/privateIdentity" }
+      }
+    },
+    "semanticProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dbMajorVersion", "profileCode"],
+      "properties": {
+        "dbMajorVersion": { "enum": [15, 16] },
+        "profileCode": {
+          "enum": ["POSTGRESQL_15_PRIMARY", "POSTGRESQL_16_ROLE_MEMBERSHIP_DELTA"]
+        }
+      }
+    },
+    "eligibleUnitCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/oracleItem" }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["unitIdentity", "reasonCode"],
+        "properties": {
+          "unitIdentity": { "$ref": "#/$defs/privateIdentity" },
+          "reasonCode": { "$ref": "#/$defs/safeCode" }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifestDigest",
+        "licenseDigest",
+        "provenanceReceiptDigest",
+        "exclusionLedgerDigest"
+      ],
+      "properties": {
+        "manifestDigest": { "$ref": "#/$defs/digest" },
+        "licenseDigest": { "$ref": "#/$defs/digest" },
+        "provenanceReceiptDigest": { "$ref": "#/$defs/digest" },
+        "exclusionLedgerDigest": { "$ref": "#/$defs/digest" }
+      }
+    }
+  },
+  "$defs": {
+    "safeCode": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "gitIdentity": {
+      "type": "string",
+      "pattern": "^git-sha1:[a-f0-9]{40}$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "privateIdentity": {
+      "type": "string",
+      "pattern": "^a2id:v1:(hmac-sha256:[a-f0-9]{64}|opaque:[A-Za-z0-9_-]{22,128})$"
+    },
+    "truthClass": {
+      "enum": [
+        "SOURCE_STATIC_TRUTH",
+        "MIGRATION_HISTORY_TRUTH",
+        "DECLARATIVE_SCHEMA_TRUTH",
+        "APPLICATION_LINKAGE_TRUTH",
+        "DEPLOYED_STATE_UNKNOWN"
+      ]
+    },
+    "certainty": {
+      "enum": ["EXACT", "BOUNDED", "UNKNOWN"]
+    },
+    "objectExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["objectIdentity", "kindCode"],
+      "properties": {
+        "objectIdentity": { "$ref": "#/$defs/privateIdentity" },
+        "kindCode": { "$ref": "#/$defs/safeCode" }
+      }
+    },
+    "relationExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relationIdentity", "kindCode", "sourceIdentity", "targetIdentity"],
+      "properties": {
+        "relationIdentity": { "$ref": "#/$defs/privateIdentity" },
+        "kindCode": { "$ref": "#/$defs/safeCode" },
+        "sourceIdentity": { "$ref": "#/$defs/privateIdentity" },
+        "targetIdentity": { "$ref": "#/$defs/privateIdentity" }
+      }
+    },
+    "securityExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conclusionCode", "statusCode"],
+      "properties": {
+        "conclusionCode": { "$ref": "#/$defs/safeCode" },
+        "statusCode": {
+          "enum": ["CONFIRMED", "CONDITIONAL", "UNRESOLVED", "NOT_APPLICABLE"]
+        }
+      }
+    },
+    "unsupportedExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected", "boundaryCode"],
+      "properties": {
+        "expected": { "type": "boolean" },
+        "boundaryCode": {
+          "oneOf": [
+            { "$ref": "#/$defs/safeCode" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "oracleItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "itemIdentity",
+        "unitIdentity",
+        "semanticFamily",
+        "truthClass",
+        "designation",
+        "expectedDiscovery",
+        "expectedObjects",
+        "expectedRelations",
+        "expectedSecurity",
+        "expectedUnsupported",
+        "expectedCertainty",
+        "expectedDiagnosticCode",
+        "provenanceDigest"
+      ],
+      "properties": {
+        "itemIdentity": { "$ref": "#/$defs/privateIdentity" },
+        "unitIdentity": { "$ref": "#/$defs/privateIdentity" },
+        "semanticFamily": { "$ref": "#/$defs/safeCode" },
+        "truthClass": { "$ref": "#/$defs/truthClass" },
+        "designation": { "enum": ["POSITIVE", "NEGATIVE"] },
+        "expectedDiscovery": {
+          "enum": ["DISCOVERED", "NOT_DISCOVERED", "NOT_APPLICABLE"]
+        },
+        "expectedObjects": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/objectExpectation" }
+        },
+        "expectedRelations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/relationExpectation" }
+        },
+        "expectedSecurity": {
+          "oneOf": [
+            { "$ref": "#/$defs/securityExpectation" },
+            { "type": "null" }
+          ]
+        },
+        "expectedUnsupported": { "$ref": "#/$defs/unsupportedExpectation" },
+        "expectedCertainty": { "$ref": "#/$defs/certainty" },
+        "expectedDiagnosticCode": {
+          "oneOf": [
+            { "$ref": "#/$defs/safeCode" },
+            { "type": "null" }
+          ]
+        },
+        "provenanceDigest": { "$ref": "#/$defs/digest" }
+      }
+    }
+  }
+}

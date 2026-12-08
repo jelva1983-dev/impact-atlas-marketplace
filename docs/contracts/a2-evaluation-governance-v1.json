@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "impact-atlas.a2-evaluation-governance.v1",
+  "status": "PRE_ACQUISITION_FOUNDATION",
+  "a2Status": "NOT_PASSED",
+  "baselineBindings": {
+    "canonicalDevelopmentIdentity": "git-sha1:5cb8ee8916d3b074c240bd1d8b623f03b5c3f2e7",
+    "verifiedProductIdentity": "git-sha1:8a2fb3023cce9a80d542af4a9d38a7a00337616b",
+    "evaluatorIdentity": "ASSIGNED_FROM_FINAL_ARTIFACT",
+    "oracleIdentity": "ASSIGNED_AT_ORACLE_FREEZE",
+    "corpusGenerationIdentity": "ASSIGNED_BY_CUSTODIAN"
+  },
+  "identityPolicy": {
+    "publicCorpusAndUnitIdentity": [
+      "DOMAIN_SEPARATED_HMAC_SHA256",
+      "OPAQUE_RANDOM_MAPPING"
+    ],
+    "ordinarySaltedHashClaimedNonReversible": false,
+    "privateKeyOrMappingMayEnterGitOrPublicCi": false,
+    "rawCorpusPathNameOrSqlMayEnterPublicEvidence": false
+  },
+  "corpora": {
+    "requiredIndependentRealCorpora": 2,
+    "corpusA": "CALIBRATION_DEVELOPMENT_VISIBLE",
+    "corpusB": "BLIND_HELD_OUT_AUTHORITATIVE",
+    "a1SyntheticCountsAsRealCorpus": false,
+    "referenceCorpusCountsAsIndependentA2Corpus": false,
+    "calibrationMaySelectNumericThresholds": true,
+    "thresholdsFrozenBeforeCorpusB": true,
+    "corpusBMayBackFitThresholds": false,
+    "exposedCorpusPermanentlyDevelopmentVisible": true
+  },
+  "lifecycleStates": [
+    "CORPUS_A_CALIBRATION",
+    "THRESHOLDS_PENDING",
+    "THRESHOLDS_FROZEN",
+    "CORPUS_B_BLIND",
+    "CORPUS_B_EXECUTED",
+    "UNBLINDED_DEVELOPMENT_VISIBLE"
+  ],
+  "roles": {
+    "assignmentState": "ROLE_ASSIGNMENT_PENDING",
+    "required": [
+      "CORPUS_CUSTODIAN",
+      "LICENSE_PRIVACY_REVIEWER",
+      "ORACLE_AUTHOR",
+      "ORACLE_FREEZE_REVIEWER",
+      "IMPLEMENTATION_EVALUATOR_AUTHOR",
+      "AUTHORITATIVE_EXECUTOR",
+      "ROLE_B",
+      "OWNER"
+    ],
+    "freshChatAloneEstablishesOrganizationalIndependence": false
+  },
+  "postgresqlProfile": {
+    "semanticSelector": "db.major_version",
+    "primarySemanticMajor": 15,
+    "primaryDocumentationCut": "15.18",
+    "secondaryModeledDelta": {
+      "major": 16,
+      "scope": "ROLE_MEMBERSHIP_ONLY",
+      "documentationCut": "16.14"
+    },
+    "documentationCutIsCapabilityDimension": false,
+    "unsupportedMajors": [14, 17, 18],
+    "versionSensitiveConclusionOutsideDeclaredProfile": "PARTIAL_OR_UNSUPPORTED"
+  },
+  "truthClasses": {
+    "SOURCE_STATIC_TRUTH": "Bounded conclusion from repository source only",
+    "MIGRATION_HISTORY_TRUTH": "Ordered repository migration-history conclusion only",
+    "DECLARATIVE_SCHEMA_TRUTH": "Declarative schema-file evidence only; discovery is not implemented as a product family",
+    "APPLICATION_LINKAGE_TRUTH": "Static source linkage only; runtime invocation is not proven",
+    "DEPLOYED_STATE_UNKNOWN": "Remote database, Auth, Storage and Realtime state is not observed"
+  },
+  "prohibitions": [
+    "HELD_OUT_TUNING",
+    "CORPUS_SPECIFIC_CODE_OR_RULE",
+    "SELECTIVE_CASE_DELETION_AFTER_RESULTS",
+    "THRESHOLD_BACK_FITTING",
+    "SILENT_UNSUPPORTED_CASE_OMISSION",
+    "EXPOSED_CORPUS_RELABELED_BLIND",
+    "TRUTH_CLASS_PROMOTION",
+    "FABRICATED_DEPLOYED_TRUTH"
+  ],
+  "qualityThresholds": {
+    "state": "THRESHOLD_DECISION_REQUIRED",
+    "numericThresholds": {}
+  },
+  "hardSafetyInvariants": {
+    "privacyLeaks": 0,
+    "identityReconciliation": "EXACT",
+    "denominatorAccounting": "EXACT",
+    "admissionLedger": "UNIQUE_UNIT_IDENTITIES_EXACTLY_PARTITION_ORACLE_UNITS",
+    "counts": "NON_NEGATIVE_SAFE_INTEGERS_RECONCILED_TO_IDENTITY_SETS",
+    "missingOracleResult": "HARD_FAIL_INCLUDING_CODED_ADMISSION_FAILURE",
+    "determinism": "EXACT",
+    "determinismReceiptBinding": "DISTINCT_PROCESS_RUN_PLUS_CANONICAL_PROJECTION_PLUS_FIVE_IDENTITIES",
+    "thresholdFreezeBinding": "CANONICAL_RULES_PLUS_LIFECYCLE_RECEIPT_PLUS_FIVE_IDENTITIES",
+    "thresholdRuleDomain": "DECLARED_METRIC_MIN_OR_MAX_FINITE_ZERO_TO_ONE",
+    "fabricatedDeployedTruth": 0,
+    "hiddenOmissions": 0
+  },
+  "acquisition": {
+    "state": "BLOCKED_ROLE_ASSIGNMENT_PENDING",
+    "repositoryTreatedAsUntrustedData": true,
+    "noPackageInstallation": true,
+    "noBuildOrTestExecution": true,
+    "noGitHooks": true,
+    "noRecursiveSubmodules": true,
+    "noAutomaticGitLfsSmudge": true,
+    "noBinaryOrScriptExecution": true,
+    "noSymlinkOrReparseEscape": true,
+    "boundedFileCountAndSizeRequired": true,
+    "quarantineProvenanceSecretPiiScanFirst": true
+  },
+  "externalSystems": {
+    "liveSupabase": "OUT_OF_SCOPE",
+    "databaseMigrationExecution": "OUT_OF_SCOPE",
+    "configuredMcpInvocation": "PROHIBITED_IN_THIS_CAMPAIGN"
+  }
+}

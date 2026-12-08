@@ -1,0 +1,85 @@
+name: Node 24 Windows Linux CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CI: "true"
+  TZ: UTC
+  LANG: C
+  LC_ALL: C
+  FORCE_COLOR: "0"
+  NPM_CONFIG_AUDIT: "false"
+  NPM_CONFIG_FUND: "false"
+  NPM_CONFIG_IGNORE_SCRIPTS: "true"
+  NPM_CONFIG_UPDATE_NOTIFIER: "false"
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [24.18.0]
+
+    steps:
+      - name: Check out source without credentials
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
+          GIT_CONFIG_KEY_1: core.eol
+          GIT_CONFIG_VALUE_1: lf
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: ""
+
+      - name: Assert checkout and runtime contract
+        run: |
+          git config --local core.autocrlf false
+          git config --local core.eol lf
+          git diff --check
+          node -e "const expected = 'v24.18.0'; if (process.version !== expected) throw new Error('Expected ' + expected + ', got ' + process.version);"
+          node --version
+          npm --version
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Verify installed dependency graph and lockfile
+        run: |
+          npm ls --all
+          git diff --exit-code -- package-lock.json
+
+      - name: Typecheck and lint
+        run: npm run lint
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build production output and packaged plugin
+        run: npm run build
+
+      - name: Verify CLI package contract
+        run: npm run verify:cli
+
+      - name: Verify packaged five-tool MCP contract
+        run: npm run verify:mcp
+
+      - name: Verify tracked-source integrity
+        run: |
+          git diff --check
+          git diff --exit-code
