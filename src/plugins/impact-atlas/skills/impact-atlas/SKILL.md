@@ -33,6 +33,8 @@ repository self-development.
    an outdated or differently configured client. In any such case reconnect the client
    before refreshing to avoid publishing from the older process. Verify status
    and a known impact query on that same client after reconnecting.
+   When the response includes `runtime`, check its loaded release and state.
+   A `restart_required` state identifies a process using an older release.
    Once the connected analyzer is verified, perform or request an incremental
    `atlas_refresh` if that exact profile is missing, stale, or reports
    `generationCompatibility: incompatible`. Use the same exact authorized root,
@@ -52,6 +54,9 @@ repository self-development.
 
 ## Missing inputs and optional test observations
 
+Check `projectCoverage.workspace` for current source formats, test candidates
+and component manifest roots. Read `projectCoverage.index` for analyzer
+coverage in the selected generation. Check freshness before combining them.
 Inspect `inputCoverage.byCause`, `groups`, `otherInputs`, `byExtractor` and
 `failureExamples`. Separate skipped builds, source without an extractor and
 parse errors. Ignored files may be absent. Check boundaries for the selected
@@ -216,18 +221,22 @@ values such as `src/features/module-x` are discovery scopes, not entity locators
 
 ### English description when the symbol name is unknown
 
-Use the existing `atlas_impact` tool with one short English description in `paths`
-and an explicit `needleScope` containing the indexed relative directory or filename.
-The CLI equivalent is `atlas impact "Find the helper that lists older document revisions" --needle-scope src/actions`.
-Use a known locator directly when available. Exact resolution takes precedence.
-The fallback ranks indexed exported symbols within the chosen scope (up to 512).
-Read the candidates, check the declaration against the task, then run `atlas_impact`
-with the verified candidate ID. The first search returns an impact preview for
-the top candidate and marks its selection unconfirmed. A similarity score measures
-semantic similarity. A candidate marked `nameMatch` was moved up because its
-identifier matches words in the description. A full ordered match can rank
-first. Verify the intended symbol in source. When the scope is too broad, narrow it.
-If the optional runtime is unavailable, use normal repository symbol discovery.
+Use `atlas_impact` with one English description in `paths` and
+`workflow: {"kind":"files","compact":true}`. Describe the operation and
+declaration kind when known. Atlas ranks indexed names using those details.
+It treats follow-up requests for callers or tests as instructions for the
+impact analysis. Exact locators take precedence when available.
+If the result asks you to choose a candidate, check its declaration in source
+and repeat the request with its stable ID or file-qualified name.
+
+If name-based search is insufficient and Needle 3 is configured, make a plain
+`atlas_impact` request with an indexed relative directory or file as `needleScope`.
+Omit `workflow` for this request. The CLI equivalent is
+`atlas impact "Find the helper that lists older document revisions" --needle-scope src/actions`.
+Needle ranks up to 512 indexed exported symbols in that scope. Its impact preview
+for the top candidate is unconfirmed. A candidate marked `nameMatch` was moved
+up because its identifier matches the description. Verify it in source before
+reusing its impact. When the scope is too broad, narrow it.
 
 Report `summary.affectedEntities`, `summary.affectedFiles` and
 `summary.entitiesWithoutFile` with direction, traversal bounds, completeness,
@@ -250,12 +259,21 @@ For an initial impact check, use `atlas_impact` with
 `workflow: {"kind":"summary"}` when the connected server advertises it.
 Batch up to four exact symbol or file locators in `paths`. Exact file
 locators include declarations and entry points owned by that file. Use
-`firstRead` for the first targeted source reads and compare its length with
+`targetRead` and `firstRead` for the declaration and the first targeted source reads.
+Open the reported ranges in the current worktree with enough surrounding code
+to understand the contract. The file inventory also reports up to three
+prioritized `readSites` per file. Compare `indexedReadSites` with that preview.
+Compare the first-read length with
 the total files, test files and verification files. The location counts
 deduplicate source coordinates and preserve direct versus indirect and
 confirmed versus possible evidence. Check each report's coverage and limits.
 Follow its `followUp` for the full files inventory or request a diagnosis
 when a specific evidence chain is needed.
+When the result is incomplete, start with `nextChecks`. Inspect the stated
+input, follow a frontier with its exact locator, or verify a dynamic binding.
+If no local cause is located, cross-check the selected symbol's references
+and tests in source before narrowing the change. Workspace-wide unresolved
+counts do not identify which callers of the selected symbol are missing.
 
 After an incremental refresh of a working-tree edit, use
 `workflow: {"kind":"summary","changed":true}` with the changed file paths
@@ -278,6 +296,10 @@ generation when reporting that continuation.
 
 For a change to a callable signature, request `atlas_impact` with one locator and
 `workflow: {"kind":"files"}`, or use `atlas diagnose "<locator>" --files`.
+`workflow: {"kind":"files","compact":true}` preserves the file order,
+tests, verification priorities, and coverage gaps. Follow `nextCursor`
+with the same generation and options. Switch to the detailed inventory
+for evidence chains, SQL source mentions, or site inspection.
 This collects the affected source and test files within the traversal bounds in
 one pass. Start with the rows marked `verifyFirst`. They include confirmed
 direct dependencies such as SQL grants and the files on confirmed static
@@ -309,10 +331,53 @@ Use `coverage.examinedScope` to locate traversal stops and outgoing dynamic or
 external boundaries among the entities reached. Those boundary counts cannot
 assign unbound incoming calls to a specific target. Preserve the generation's
 completeness verdict. After editing and refreshing, pass the saved pre-edit
-file inventory (including the intended edit targets) as `summary.plannedFiles`.
-Check outside-plan changes in the tracked diff and admitted untracked files.
-Pre-existing edits in the worktree are included. Review deletions against the
-baseline. A suggested review file can legitimately need no edit.
+summary's `generation` as `summary.baselineGeneration` with the same exact
+locators and traversal bounds. Omit `changed:true` for this comparison. Add
+the intended edit targets as `summary.plannedFiles` to check the admitted
+workspace inputs against that generation. Pre-existing unchanged edits do
+not count. Review the dependency delta and `verifyAgain` even for files
+whose text is unchanged. For one locator, follow `verifyAgain.nextCursor` as
+`summary.verificationCursor`. A `baseline_graph` row identifies former
+evidence. Use Git or saved source to verify deleted content. If the baseline
+generation is unavailable, state that and use the appropriate Git diff.
+A suggested review file can legitimately need no edit.
+
+When a reached fixed HTTP route has a suspected external caller, repeat the
+summary with `incomingHttp:true`. Inspect the matching method, address,
+location and unresolved origin in `coverage.incomingHttp`. Read
+`unexaminedFiles` and preserve the separate graph inventory. To reconcile a
+test run with a change, pass `testResults: {generation, files}` containing
+exact test paths and `passed`, `failed` or `skipped` runner outcomes for that
+generation. Review `testVerification` alongside `nextChecks` and
+`verifyAgain`.
+
+### Reuse verified source across tasks
+
+After fresh status and an exact locator, use
+`atlas_impact` with `workflow: {"kind":"context","compact":true}` for
+questions about which sites are affected. Add `includeSources:true` for
+the files whose behavior or source evidence needs inspection. Supply up
+to eight exact files when they are already known. Use the full file
+inventory when discovering additional affected files. Context groups
+equivalent facts by file, keeps each site in the fact's `sites` list, and
+merges overlapping source ranges. A site with `reusedRange` supplies
+previously acknowledged source evidence. Check each other available site
+against the returned source. After checking the whole page, confirm
+its `pageProof` with `atlas_refresh` using
+`contextCheck: {generation, target, files, cursor, pageProof}`.
+Use the response's `snapshotId` for `generation`, and the same exact
+target, file selection and cursor as the page request. Omit the cursor
+for the first page. For individual site acknowledgements, use the detailed
+context response with `receipts: [{id, proof}]` instead of a page proof.
+
+The local record contains receipt IDs. Atlas rechecks range content and
+the bound graph fact on reuse. Follow `nextCursor` to the last page for
+the selected files and pin the same `atGeneration`. The context pages
+retain distinct calls on the same line. Inspect `outsideScope`,
+`filesWithoutSites`, and `unavailable` facts against source as needed.
+Continue through `unselectedFiles` when they matter to the change.
+Use scoped gap diagnostics for incomplete impact. Acknowledging a source
+range establishes neither test execution nor full impact coverage.
 
 Use the exact worktree, revision, overlay and profile for the task. For partial
 coverage, check the selected change's frontier, input gaps and remaining test

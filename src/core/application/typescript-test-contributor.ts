@@ -12,7 +12,7 @@ import { testKey } from "./graph-keys.js";
 
 export const SOURCE_FILE_READ_TEST_CONDITION = "source-file-read";
 
-function isTestPath(filePath: string): boolean {
+export function isTestPath(filePath: string): boolean {
   const normalized = filePath.replaceAll("\\", "/").toLowerCase();
   return (
     /(?:^|\/)(?:test|tests|__tests__)\//u.test(normalized) ||

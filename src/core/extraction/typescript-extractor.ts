@@ -7,6 +7,7 @@ import path from "node:path";
 import { lexicalSymbolDeclaration } from "./typescript-unique-symbols.js";
 
 import ts from "typescript";
+import { typeScriptSourceProgram } from "./typescript-source-program.js";
 
 import type {
   ParseFailure,
@@ -664,35 +665,6 @@ function diagnosticOverlaps(
   return diagnostic.start <= node.end && end >= node.pos;
 }
 
-function fileProgram(
-  sourceFile: ts.SourceFile,
-  sourceText: string
-): ts.Program {
-  const options: ts.CompilerOptions = {
-    allowJs: true,
-    noLib: true,
-    noResolve: true,
-    skipLibCheck: true,
-    target: ts.ScriptTarget.Latest
-  };
-  const baseHost = ts.createCompilerHost(options, true);
-  const host: ts.CompilerHost = {
-    ...baseHost,
-    fileExists: (fileName) => fileName === sourceFile.fileName,
-    getCanonicalFileName: (fileName) => fileName,
-    getCurrentDirectory: () => "",
-    getDefaultLibFileName: () => "",
-    getNewLine: () => "\n",
-    getSourceFile: (fileName) =>
-      fileName === sourceFile.fileName ? sourceFile : undefined,
-    readFile: (fileName) =>
-      fileName === sourceFile.fileName ? sourceText : undefined,
-    useCaseSensitiveFileNames: () => true,
-    writeFile: () => undefined
-  };
-  return ts.createProgram([sourceFile.fileName], options, host);
-}
-
 function declarationsWithSymbolIdentity(
   filePath: string,
   sourceFile: ts.SourceFile,
@@ -871,7 +843,7 @@ export function extractTypeScriptWorkspaceFile(
     scriptKindFor(input.path)
   );
   const explicitJestEnvironment = hasBuiltinJestEnvironment(sourceText);
-  const program = fileProgram(sourceFile, sourceText);
+  const program = typeScriptSourceProgram(sourceFile, sourceText);
   const checker = program.getTypeChecker();
   const constantInitializer = (node: ts.Identifier): ts.Expression | undefined => {
     const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;

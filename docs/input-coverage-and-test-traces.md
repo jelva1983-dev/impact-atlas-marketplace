@@ -9,6 +9,12 @@ reason and example. They describe discovered inputs only. Ignored paths and
 missing dependencies may be absent. A build or cache exclusion still has
 unknown impact. Parser errors can overlap with other counts.
 
+Status also returns a project overview. `projectCoverage.workspace` describes
+visible inputs, including source formats, test filename candidates and roots
+with known manifest files. `projectCoverage.index` describes a persisted
+generation and its freshness, analyzer coverage, intentional exclusions and
+unknown-impact inputs. The overview lists omitted groups.
+
 ## Diagnostics for a selected change
 
 Run `atlas_impact` with an exact symbol in `paths` and
@@ -47,6 +53,44 @@ and exact positions. Missing workspace imports use the selected project's
 module resolver. Other extractor issues identify the reporting extractor.
 Use the project's compiler and tests to evaluate behavior and complete
 diagnostics across the project.
+
+For reached HTTP routes with fixed paths, use
+`workflow: {"kind":"summary","incomingHttp":true}` to inspect indexed web
+runtime call sites for possible callers outside the impact inventory.
+`coverage.incomingHttp` reports matching method and path, source location,
+and why the origin is unverified. It includes the number of unexamined files.
+The selected route still needs an origin or runtime binding.
+
+For Kotlin methods, impact and focused explanation can use explicit receiver
+types from the current source, including parameters and typed properties.
+A unique indexed class and method, the source location, and the receiver
+annotation support a possible call. Runtime overrides require more evidence.
+
+After a change, pass a saved `baselineGeneration` with the same locator.
+Optionally supply `testResults: {generation, files: [{path, outcome}]}` on
+the summary with actual runner outcomes for the current generation. Each
+path must name an exact indexed test. The report counts selected tests that
+were reported as passed, failed or skipped, and those still unreported.
+The caller supplies the outcomes. Import a test trace separately for
+observed call evidence.
+
+## Benchmark the project workflow
+
+After building the plugin, run
+`node scripts/benchmark-project-workflow.mjs cases.json report.json`. The
+manifest contains a `projects` array. Each entry supplies `name`, `root`,
+`stateHome` and `tasks`. Set `postgresBaseline:true` when the selected index
+uses the local baseline passed by `IMPACT_ATLAS_POSTGRES_BASELINE_JSON`.
+Each task supplies `description`, `symbol`, `declaration`, `anchorTerms`,
+`search`, `expectedFiles`, `expectedTests` and optional `negativeFiles` and
+`incomingHttp`. All expected files and test files are relative to the project.
+Choose expectations by reading source or checking a controlled fixture first.
+
+The script opens the projects in order and reuses their compatible, fresh
+indices. It compares a literal ripgrep search with the MCP workflow, records
+time to status, description, file inventory and repeated inventory, and
+counts source lines retained for review. When local Python has `tiktoken`
+and `o200k_base` available, it also reports source and wire token counts.
 
 ## PostgreSQL connections
 

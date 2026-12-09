@@ -7,7 +7,8 @@ import {
   type IndexMode,
   type IndexPerformancePhase
 } from "./atlas-engine.js";
-import type { GenerationStore } from "./ports/generation-store.js";
+import type { GenerationStatus, GenerationStore } from "./ports/generation-store.js";
+import type { SnapshotId } from "../domain/index.js";
 import { discoverGitWorkspace } from "../workspace/git-workspace.js";
 import type { GitWorkspaceSnapshot } from "../workspace/git-workspace.js";
 import { parseProfiles } from "../domain/profile.js";
@@ -367,6 +368,36 @@ export class LocalAtlasDaemon {
     );
   }
 
+  readLatestCurrentStatus(
+    workspace: GitWorkspaceSnapshot, profiles: readonly string[]
+  ): GenerationStatus | undefined {
+    const profileIds = parseProfiles(profiles).map(profile => profile.id);
+    const live = workspace.identity;
+    const snapshotId = this.#store.readLatestCurrentSnapshotId({
+      projectId: live.projectId, worktreeId: live.worktreeId, canonicalRoot: live.root, profiles: profileIds
+    });
+    if (snapshotId === undefined) return undefined;
+    const current = this.#store.readGenerationStatus(snapshotId);
+    if (!current) return undefined;
+    const stored = current.workspace.identity;
+    if (stored.projectId !== live.projectId || stored.worktreeId !== live.worktreeId || stored.root !== live.root ||
+      current.scope.profiles.length !== profileIds.length ||
+      !current.scope.profiles.every((profile, index) => profile === profileIds[index])) {
+      throw new Error("Stored generation does not match the requested workspace identity.");
+    }
+    const calibrations = this.#validatedCalibrations(current.scope, snapshotId, workspace, profileIds);
+    const hydrated = calibrations.length === 0 ? current : {
+      ...current, calibrationSummary: calibrationStatusSummary(calibrations)
+    };
+    if (current.scope.revision === live.revision && current.scope.overlayId === live.overlayId) return hydrated;
+    const scope = {
+      ...hydrated.scope,
+      overlayFreshness: "stale" as const,
+      staleEvidence: this.#store.countGenerationEvidence(snapshotId)
+    };
+    return { ...hydrated, scope, completeness: evaluateCompleteness(scope) };
+  }
+
   readLatestCurrentSnapshot(
     workspace: GitWorkspaceSnapshot,
     profiles: readonly string[] = ["node:development"]
@@ -468,22 +499,24 @@ export class LocalAtlasDaemon {
     workspace: GitWorkspaceSnapshot,
     profiles: readonly string[]
   ): AtlasIndex {
-    const calibrations = this.#readStoredCalibrations(workspace, profiles);
+    const calibrations = this.#validatedCalibrations(index.scope, index.graph.snapshotId, workspace, profiles);
     if (calibrations.length === 0) return index;
+    return { ...index, calibrations, calibrationSummary: calibrationStatusSummary(calibrations) };
+  }
+
+  #validatedCalibrations(scope: AtlasIndex["scope"], snapshotId: SnapshotId,
+    workspace: GitWorkspaceSnapshot, profiles: readonly string[]): readonly WorkspaceCalibration[] {
+    const calibrations = this.#readStoredCalibrations(workspace, profiles);
     if (calibrations.some((calibration) =>
-      calibration.identity.projectId !== index.scope.projectId ||
-      calibration.identity.worktreeId !== index.scope.worktreeId ||
-      !index.scope.profiles.includes(calibration.identity.profileId) ||
-      calibration.validationReceipt.generation !== index.graph.snapshotId ||
-      calibration.validationReceipt.revision !== index.scope.revision
+      calibration.identity.projectId !== scope.projectId ||
+      calibration.identity.worktreeId !== scope.worktreeId ||
+      !scope.profiles.includes(calibration.identity.profileId) ||
+      calibration.validationReceipt.generation !== snapshotId ||
+      calibration.validationReceipt.revision !== scope.revision
     )) {
       throw new Error("Stored calibration does not match its hydrated generation context.");
     }
-    return {
-      ...index,
-      calibrations,
-      calibrationSummary: calibrationStatusSummary(calibrations)
-    };
+    return calibrations;
   }
 
   #completeReuseExecution(

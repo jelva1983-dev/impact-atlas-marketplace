@@ -46,6 +46,15 @@ const workspaceInputShape = {
 };
 
 import { releaseEnvelope } from "../../core/application/release-readiness.js";
+import { MAX_CONTEXT_FILES, MAX_CONTEXT_RECEIPTS } from "../../core/application/verified-context.js";
+import { MAX_CHANGE_TEST_RESULTS } from "../../core/application/change-test-results.js";
+
+const contextId = z.string().regex(/^context:[0-9a-f]{24}$/u);
+const contextProof = z.string().regex(/^context-proof:[0-9a-f]{24}$/u);
+const contextCursor = z.string().regex(/^context-page:[0-9a-f]{24}\.\d{1,9}$/u);
+const contextPageProof = z.string().regex(/^context-page-proof:[0-9a-f]{24}$/u);
+const contextFileList = z.array(z.string().min(1).max(4_096)).max(MAX_CONTEXT_FILES);
+const contextFiles = contextFileList.min(1);
 
 export const atlasStatusInputSchema = z.object({
   ...workspaceInputShape,
@@ -59,6 +68,7 @@ export const atlasImpactInputSchema = z
       z.object({kind:z.literal("diagnose"),traceSteps:z.boolean().optional(),cursor:z.string().min(1).max(48).optional()}).strict(),
       z.object({kind:z.literal("files"),changed:z.boolean().optional(),cursor:z.string().min(1).max(48).optional(),
         atGeneration:z.string().max(128).optional(),
+        compact:z.boolean().optional().describe("Return the paginated file inventory, priority, test and coverage indicators without detailed evidence."),
         inspect:z.enum(["sites","deep"]).optional().describe("Explain sites in selected files. Deep mode retries static resolution within a bounded source scope."),
         inspectFiles:z.array(z.string().min(1).max(4096)).max(8).optional().describe("Additional exact indexed files for this inspection."),
         inspectSiteOffset:z.int().nonnegative().optional().describe("Continue a site report using its nextSiteOffset with the same generation and options.")
@@ -66,11 +76,26 @@ export const atlasImpactInputSchema = z
       z.object({kind:z.literal("summary"),changed:z.boolean().optional(),
         intent:z.literal("signature").optional().describe("Prioritize callers, re-exports, endpoints and tests without filtering the inventory."),
         includeExcerpt:z.boolean().optional().describe("Read up to five hash-verified source lines per target, up to 200 characters each."),
-        plannedFiles:z.array(z.string().min(1).max(4096)).max(1000).optional().describe("Compare these pre-edit workspace-relative paths with the current tracked diff and admitted untracked files.")}).strict(),
+        plannedFiles:z.array(z.string().min(1).max(4096)).max(1000).optional().describe("Check these workspace-relative paths against changes since the baseline generation or Git HEAD."),
+        baselineGeneration:z.string().regex(/^snapshot:[0-9a-f]{24}$/u).optional().describe("Compare to the pre-edit Atlas generation using the same locators and bounds. Omit changed:true."),
+         verificationCursor:z.string().min(1).max(48).optional().describe("Continue verifyAgain using the same locator, baseline generation and traversal bounds."),
+         incomingHttp: z.boolean().optional().describe("For reached fixed HTTP routes, inspect indexed request sites for matching methods and paths with unverified origins."),
+         testResults: z.object({ generation: z.string().regex(/^snapshot:[0-9a-f]{24}$/u),
+           files: z.array(z.object({ path: z.string().min(1).max(4096),
+             outcome: z.enum(["passed", "failed", "skipped"]) }).strict()).max(MAX_CHANGE_TEST_RESULTS)
+         }).strict().optional().describe("Optional runner outcomes reported by the caller for exact indexed tests in the current generation.")
+       }).strict(),
+      z.object({ kind: z.literal("context"), atGeneration: z.string().regex(/^snapshot:[0-9a-f]{24}$/u).optional(),
+        files: contextFiles.optional().describe("Select exact indexed impact files. Defaults to the target and highest-priority files."),
+        includeSources: z.boolean().optional().describe("Return bounded source for sites without verified context."),
+        compact: z.boolean().optional().describe("Group facts by file, merge overlapping source, and return one page proof."),
+        forceRead: z.boolean().optional().describe("Request current source even when previously acknowledged."),
+        cursor: contextCursor.optional().describe("Continue this site's inventory using nextCursor, the same locator and file selection.")
+      }).strict(),
       z.object({kind:z.literal("review")}).strict(),
       z.object({kind:z.literal("release"), environment:z.string().max(160),deployment:z.string().max(160),
         stages:z.array(z.string().max(160)).max(20).optional(), requirements:z.array(z.string().max(160)).min(1).max(32).optional(), evidence:releaseEnvelope.optional()}).strict()
-    ]).optional().describe("summary returns counts, scoped gaps and up to five first-read files per locator (one to four). files shows the full paginated inventory and separate SQL source leads. Both follow reverse dependencies and accept changed:true for indexed file paths to scope to the working-tree diff. diagnose follows direction, accepts one to four locators, and supports forward traceSteps. review compares two full Git commit IDs; release checks a signed deployment receipt."),
+    ]).optional().describe("summary prioritizes files; files gives the paginated reverse impact inventory; context checks reusable, verified source ranges for one exact locator; diagnose traces evidence; review compares two commits; release checks a signed receipt."),
     needleScope: z.string().min(1).max(1024).optional().describe(
       "Opt in to local Needle 3 only when one English description in paths has no exact match. Supply an indexed relative directory or file."
     ),
@@ -145,10 +170,18 @@ export const atlasRefreshInputSchema = z
       readLine: z.int().positive().optional()
     }).strict().optional().describe(
       "Verify and retain one test-to-symbol or test-to-route source link in the current generation. Supply the indexed test path, target locator, and optional source read line. Does not refresh the graph."
-    )
+    ),
+    contextCheck: z.object({
+      generation: z.string().regex(/^snapshot:[0-9a-f]{24}$/u),
+      target: z.string().min(1).max(4_096), files: contextFiles.optional(), cursor: contextCursor.optional(),
+      pageProof: contextPageProof.optional(),
+      receipts: z.array(z.object({ id: contextId, proof: contextProof }).strict()).min(1).max(MAX_CONTEXT_RECEIPTS).optional()
+    }).strict().refine(check => (check.pageProof === undefined) !== (check.receipts === undefined), {
+      message: "Acknowledge one page proof or individual context receipts."
+    }).optional().describe("Acknowledge the inspected source on one context page without refreshing the index.")
   })
-  .strict().refine(input => [input.sourceLink,input.testTrace,input.mode].filter(item => item !== undefined).length <= 1, {
-    message: "Choose graph refresh, source-link verification or test trace."
+  .strict().refine(input => [input.sourceLink,input.testTrace,input.contextCheck,input.mode].filter(item => item !== undefined).length <= 1, {
+    message: "Choose graph refresh, source-link verification, test trace or context acknowledgement."
   });
 
 const completenessReasonSchema = z.object({
@@ -471,7 +504,13 @@ function resultSchema<T extends z.ZodType>(data: T) {
     .object({
       ok: z.boolean(),
       data: data.optional(),
-      error: errorSchema.optional()
+      error: errorSchema.optional(),
+      runtime: z.object({
+        instance: z.uuid(),
+        loadedRelease: z.string().regex(/^[a-f0-9]{64}$/u).nullable(),
+        installedRelease: z.string().regex(/^[a-f0-9]{64}$/u).nullable(),
+        state: z.enum(["current", "restart_required", "unknown"])
+      }).optional()
     })
     .superRefine((value, context) => {
       if (value.ok && value.data === undefined) {
@@ -583,12 +622,32 @@ const inputCoverageSchema = z.object({
   otherGroups: z.int().nonnegative(), otherInputs: z.int().nonnegative()
 });
 
+const projectCoverageSchema = z.object({
+  workspace: z.object({
+    presentInputs: z.int().nonnegative(), excludedBeforeAnalysis: z.int().nonnegative(),
+    languages: z.array(z.object({ name: z.string(), files: z.int().positive() })).max(12),
+    manifestRoots: z.array(z.object({ root: z.string(), kinds: z.array(z.string()) })).max(12),
+    testCandidates: z.int().nonnegative()
+  }),
+  index: z.object({
+    generation: z.string(), revision: z.string(), overlay: z.string(), profiles: z.array(z.string()),
+    freshness: z.enum(["fresh", "stale", "unknown"]), indexedFiles: z.int().nonnegative(),
+    intentionalExclusions: z.int().nonnegative(), unknownImpactInputs: z.int().nonnegative(),
+    failedPaths: z.int().nonnegative(),
+    analyzers: z.array(z.object({
+      id: z.string(), supported: z.int(), partial: z.int(), unsupported: z.int(), failed: z.int()
+    })).max(12)
+  }).nullable(),
+  omitted: z.object({ languages: z.int(), manifestRoots: z.int(), analyzers: z.int() })
+});
+
 export const atlasStatusOutputSchema = resultSchema(
   z.object({
     indexed: z.boolean(),
     totals: z.object({ indexedFiles: z.int(), entities: z.int(), edges: z.int(),
       parseFailures: z.int(), skippedInputs: z.int() }).optional(),
     inputCoverage: inputCoverageSchema.optional(),
+    projectCoverage: projectCoverageSchema.optional(),
     testObservations: z.object({runs:z.int(),pairs:z.int()}).optional(),
     generationCompatibility: z.enum(["not_indexed", "compatible", "incompatible"]).optional(),
     snapshotId: z.string().optional(),
@@ -656,31 +715,147 @@ const memberCoverage = z.object({
     examples: z.array(memberSite).max(3)}).optional()
 });
 
+const sourceReadRange = z.object({ startLine: z.int().positive(), endLine: z.int().positive() });
+const sourceChange = z.enum(["added", "removed", "modified", "unchanged", "unavailable"]);
+const fileReadSites = {
+  indexedReadSites: z.int().nonnegative(),
+  readSites: z.array(z.object({ line: z.int().positive(), range: sourceReadRange, reason: z.string() })).max(3)
+};
+const entitySelection = z.enum(["resolved", "choose_candidate", "no_match"]);
+const comparisonSelection = z.object({ before: entitySelection, after: entitySelection });
+const impactComparison = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("unavailable"), selection: comparisonSelection }),
+  z.object({
+    state: z.literal("compared"), selection: comparisonSelection, completeness: z.enum(["complete", "incomplete"]),
+    targets: z.object({ before: z.string().nullable(), after: z.string().nullable() }),
+    fileDelta: z.object({ added: z.int().nonnegative(), removed: z.int().nonnegative() }),
+    relations: z.object({
+      counts: z.object({ added: z.int().nonnegative(), removed: z.int().nonnegative(), evidenceChanged: z.int().nonnegative() }),
+      examples: z.array(z.object({ change: z.enum(["added", "removed", "evidenceChanged"]), from: z.string(),
+        to: z.string(), relation: z.string(), paths: z.array(z.string()).max(3) })).max(8)
+    }),
+    verifyAgain: z.object({
+      total: z.int().nonnegative(), nextCursor: z.string().nullable(),
+      files: z.array(z.object({
+        path: z.string(), sourceChange, membership: z.enum(["same", "entered", "left"]),
+        readFrom: z.enum(["current", "baseline_graph"]).nullable(), test: z.boolean(),
+        range: sourceReadRange.nullable(), baselineRange: sourceReadRange.optional(), reason: z.string()
+      })).max(12)
+    })
+  })
+]);
+
+const contextCoverage = z.object({
+  storage: z.enum(["available", "unavailable"]), completeness: z.enum(["complete", "incomplete"]),
+  totalFiles: z.int().nonnegative(), unselectedFiles: z.int().nonnegative(), totalSites: z.int().nonnegative(),
+  nextCursor: contextCursor.nullable()
+});
+const contextEvidence = z.object({ relation: z.string(), from: z.string(), to: z.string().nullable(),
+  confidence: z.enum(["confirmed", "may", "observed", "unknown"]) });
+const contextState = z.enum(["read", "reuse", "unavailable"]);
+const fileInventoryPage = z.object({
+  offset: z.int(), size: z.int(), totalFiles: z.int(), verificationFiles: z.int(), nextCursor: z.string().nullable()
+});
+const fileVerificationStrategy = z.enum(["confirmed_relations", "direct_http_contract", "all_files", "no_files_in_scope"]);
+const compactFileInventoryReport = z.object({
+  format: z.literal("compact"), selection: entitySelection,
+  candidates: z.array(z.looseObject({ id: z.string(), name: z.string(), reason: z.string() })),
+  impact: z.object({
+    generation: z.string(), freshness: z.enum(["fresh", "stale", "unknown"]),
+    completeness: z.enum(["complete", "incomplete"]), traversalTruncated: z.boolean(),
+    verificationStrategy: fileVerificationStrategy, totalTests: z.int(), page: fileInventoryPage,
+    changes: workspaceChangeScope.optional(),
+    coverage: z.object({
+      reasons: z.array(z.string()), gapsInScope: z.int().nonnegative(),
+      baselineReviewNeeded: z.literal(true).optional(), detailedSqlSourceLeads: z.literal(true).optional(),
+      depthStops: z.int().optional(), entityStops: z.int().optional(), omittedSeeds: z.int().optional()
+    }),
+    files: z.array(z.object({
+      path: z.string(), indexedReadSites: z.int().nonnegative(),
+      isTest: z.literal(true).optional(), verifyFirst: z.literal(true).optional(), httpContractTest: z.literal(true).optional(),
+      onlyViaAggregateSchema: z.literal(true).optional(), directRelations: z.array(z.string()).optional()
+    }))
+  }).nullable()
+});
+
+const workflowWorkspace = z.object({
+  root: z.string(), worktreeId: z.string(), revision: z.string(), overlay: z.string(), profiles: z.array(z.string())
+}).optional();
+
 const workflowOutput = z.discriminatedUnion("workflow", [
   z.object({
-    workflow: z.literal("summary"), snapshotId: z.string(),
-    report: z.object({ profile: z.array(z.string()), overlay: z.string(),
+    workflow: z.literal("context"), snapshotId: z.string(), workspace: workflowWorkspace,
+    report: z.union([
+      contextCoverage.extend({
+        generation: z.string(), locator: z.string(), target: frontierEntity,
+        files: contextFileList, outsideScope: contextFileList, filesWithoutSites: contextFileList,
+        items: z.array(z.object({
+          path: z.string(), range: sourceReadRange, line: z.int().positive(), column: z.int().positive(),
+          state: contextState, id: contextId.optional(), source: z.string().optional(), proof: contextProof.optional(),
+          evidence: contextEvidence
+        })).max(MAX_CONTEXT_RECEIPTS)
+      }),
+      contextCoverage.extend({
+        format: z.literal("compact"), outsideScope: contextFileList.optional(), filesWithoutSites: contextFileList.optional(),
+        pageProof: contextPageProof.optional(),
+        files: z.array(z.object({
+          path: z.string(),
+          facts: z.array(contextEvidence.extend({
+            sites: z.array(z.object({ line: z.int().positive(), column: z.int().positive(),
+              reusedRange: z.tuple([z.int().positive(), z.int().positive()]).optional(),
+              unavailable: z.literal(true).optional()
+            })).min(1).max(MAX_CONTEXT_RECEIPTS)
+          })).max(MAX_CONTEXT_RECEIPTS),
+          source: z.array(z.object({ startLine: z.int().positive(), source: z.string() })).max(MAX_CONTEXT_RECEIPTS).optional()
+        })).max(MAX_CONTEXT_FILES)
+      })
+    ])
+  }),
+  z.object({
+    workflow: z.literal("summary"), snapshotId: z.string(), workspace: workflowWorkspace,
+    report: z.object({ generation: z.string(), revision: z.string(), profile: z.array(z.string()), overlay: z.string(),
+      baselineGeneration: z.string().optional(), baselineRevision: z.string().optional(), baselineOverlay: z.string().optional(),
+      workspaceDelta: z.object({ changedFiles: z.int().nonnegative(),
+        examples: z.array(z.object({ path: z.string(), state: z.enum(["added", "removed", "modified"]) })).max(8)
+      }).optional(),
       planComparison: z.looseObject({state:z.enum(["compared","unavailable"])}).optional(),
       reports: z.array(z.looseObject({
-        locator: z.string(), selection: z.enum(["resolved", "choose_candidate", "no_match"]),
+        locator: z.string(), selection: entitySelection,
         changes: workspaceChangeScope.optional(),
-        firstRead: z.array(z.looseObject({ path: z.string(), line: z.int().nullable(), reason: z.string() })).max(5).optional()
+        targetRead: z.object({ path: z.string(), reason: z.literal("declaration"),
+          range: sourceReadRange.nullable(), sourceChange: sourceChange.optional() }).optional(),
+        firstRead: z.array(z.looseObject({ path: z.string(), line: z.int().nullable(), reason: z.string(),
+          range: sourceReadRange.nullable(), ...fileReadSites, sourceChange: sourceChange.optional(),
+          excerptState: z.enum(["verified", "stale", "unavailable"]).optional()
+        })).max(5).optional(),
+        nextChecks: z.array(z.looseObject({ kind: z.enum(["inspect_input", "follow_frontier", "expand_seed_budget",
+          "verify_runtime_binding", "inspect_sql_source_leads", "check_source_references", "compare_baseline",
+          "confirm_locator", "check_locator_in_source"])
+        })).max(4),
+         comparison: impactComparison.optional(),
+         testVerification: z.object({
+           provenance: z.enum(["client_reported", "no_results_reported"]),
+           counts: z.object({ selected: z.int().nonnegative(), passed: z.int().nonnegative(),
+             failed: z.int().nonnegative(), skipped: z.int().nonnegative(), not_reported: z.int().nonnegative() }),
+           outsideSelectedImpact: z.int().nonnegative(),
+           next: z.array(z.object({ path: z.string(), outcome: z.enum(["failed", "skipped", "not_reported"]) })).max(3)
+         }).optional()
       })).min(1).max(4)
     })
   }),
   z.object({
-    workflow: z.literal("diagnose"), snapshotId: z.string(),
+    workflow: z.literal("diagnose"), snapshotId: z.string(), workspace: workflowWorkspace,
     report: z.union([diagnosisReport, z.object({reports: z.array(diagnosisReport).min(2).max(4), processTrace:processTraceSchema.optional()})])
   }),
   z.object({
-    workflow: z.literal("files"), snapshotId: z.string(),
-    report: z.object({
+    workflow: z.literal("files"), snapshotId: z.string(), workspace: workflowWorkspace,
+    report: z.union([compactFileInventoryReport, z.object({
       selection: z.enum(["resolved", "choose_candidate", "no_match"]),
       candidates: z.array(z.looseObject({ id: z.string(), name: z.string(), reason: z.string() })),
       impact: z.looseObject({
         generation: z.string(), revision: z.string(), profile: z.array(z.string()),
         completeness: z.enum(["complete", "incomplete"]), graphCompleteness: z.enum(["complete", "incomplete"]),
-        traversalTruncated: z.boolean(), verificationStrategy: z.enum(["confirmed_relations", "direct_http_contract", "all_files", "no_files_in_scope"]),
+        traversalTruncated: z.boolean(), verificationStrategy: fileVerificationStrategy,
         freshness: z.enum(["fresh", "stale", "unknown"]), gaps: z.array(z.string()),
         totalConsumers: z.int(), totalTests: z.int(), totalFrontier: z.int(),
         bounds: z.object({maxDepth: z.int(), maxEntities: z.int(), depth: z.int(), entities: z.int(), omittedSeeds: z.int()}),
@@ -727,22 +902,22 @@ const workflowOutput = z.discriminatedUnion("workflow", [
             line: z.int(), spelling: z.enum(["signature", "qualified_name", "identifier"])
           })) }))
         }).optional(),
-        page: z.object({offset: z.int(), size: z.int(), totalFiles: z.int(), verificationFiles: z.int(), nextCursor: z.string().nullable()}),
+        page: fileInventoryPage,
         files: z.array(z.object({
           path: z.string(), onlyViaAggregateSchema: z.boolean(), directRelations: z.array(z.string()), onConfirmedTestChain: z.boolean(), isTest: z.boolean(), verifyFirst: z.boolean(),
-          httpContractTest: z.literal(true).optional()
+          httpContractTest: z.literal(true).optional(), ...fileReadSites
         }))
       }).nullable()
-    })
+    })])
   }),
   z.object({
-    workflow: z.literal("review"), snapshotId: z.string(),
+    workflow: z.literal("review"), snapshotId: z.string(), workspace: workflowWorkspace,
     report: z.looseObject({ base: z.string(), head: z.string(), total: z.int(), truncated: z.boolean(),
       changes: z.array(z.looseObject({ status: z.string(), before: z.string().nullable(), after: z.string().nullable() })),
       impactDelta: z.looseObject({ partial: z.boolean() }) })
   }),
   z.object({
-    workflow: z.literal("release"), snapshotId: z.string(),
+    workflow: z.literal("release"), snapshotId: z.string(), workspace: workflowWorkspace,
     report: z.looseObject({ verdict: z.enum(["verified", "unverified", "blocked"]), reason: z.string(),
       checks: z.array(z.looseObject({ check: z.string(), status: z.string() })),
       runtime: z.looseObject({ verified: z.boolean(), correlationId: z.string().nullable() }) })
@@ -880,6 +1055,7 @@ export const atlasPathOutputSchema = resultSchema(
 );
 
 export const atlasRefreshOutputSchema = resultSchema(z.union([
+  z.object({ snapshotId: z.string(), contextCheck: z.object({ acknowledged: z.int().positive() }) }),
   z.object({
     published: z.literal(true),
     inputCoverage: inputCoverageSchema.optional(),

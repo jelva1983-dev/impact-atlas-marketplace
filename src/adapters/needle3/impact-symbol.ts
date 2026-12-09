@@ -4,6 +4,7 @@ import { machine } from "node:os";
 import path from "node:path";
 import type { AtlasIndex } from "../../core/application/atlas-engine.js";
 import { EntityNotFoundError, resolveEntityReference } from "../../core/application/graph-queries.js";
+import { singularSymbolWord, splitSymbolWords } from "../../core/application/symbol-name-terms.js";
 import type { ImpactResult } from "../../core/domain/impact-result.js";
 
 interface Candidate {
@@ -27,21 +28,10 @@ export interface SymbolSearch {
 }
 
 const omittedWords = new Set("a an and by find for from is locate of on that the to used which with where s src lib ts tsx".split(" "));
-
-function words(value: string): string {
-  return value.replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
-    .replace(/([A-Z])([A-Z][a-z])/gu, "$1 $2").toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u).filter((word) => word && !omittedWords.has(word)).join(" ");
-}
-
-function singularTerm(word: string): string {
-  if (word.length > 4 && word.endsWith("ies")) return word.slice(0, -3) + "y";
-  if (/(?:ches|shes|sses|xes|zzes)$/u.test(word)) return word.slice(0, -2);
-  return word.length > 3 ? word.replace(/(?<![siu])s$/u, "") : word;
-}
+const needleWords = (text: string) => splitSymbolWords(text).filter(word => !omittedWords.has(word));
 
 export function impactSymbolCandidates(ranked: readonly Candidate[], description: string): Candidate[] {
-  const terms = (text: string) => words(text).split(" ").filter(Boolean).map(singularTerm);
+  const terms = (text: string) => needleWords(text).map(singularSymbolWord);
   const query = terms(description);
   const queryTerms = new Set(query);
   const names = ranked.map((candidate) => new Set(terms(candidate.name)));
@@ -117,7 +107,8 @@ export async function suggestImpactSymbol(index: AtlasIndex, references: readonl
   const python = path.join(runtime, "venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
   if (!existsSync(python)) throw new SymbolSearchUnavailableError("Needle 3 is unavailable. Provision its optional venv in the Atlas state home.");
   const worker = path.join(import.meta.dirname, "rank-symbols.py");
-  const request = { query: description, symbols: symbols.map((s) => words(s.name) + ". Source file: " + words(s.path) + ".") };
+  const request = { query: description, symbols: symbols.map((s) =>
+    needleWords(s.name).join(" ") + ". Source file: " + needleWords(s.path).join(" ") + ".") };
   const output = await new Promise<string>((resolve, reject) => {
     const child = execFile(python, ["-I", "-X", "utf8", worker], {
       cwd: runtime, timeout: 180_000, maxBuffer: 64 * 1024, windowsHide: true,

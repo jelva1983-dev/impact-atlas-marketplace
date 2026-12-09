@@ -143,7 +143,7 @@ function localHttpPath(url: string | undefined): string | undefined {
   return undefined;
 }
 
-function methodOption(expression: ts.Expression | undefined): ts.Expression | "GET" | undefined {
+export function httpRequestMethodOption(expression: ts.Expression | undefined): ts.Expression | "GET" | undefined {
   if (expression === undefined) return "GET";
   if (!ts.isObjectLiteralExpression(expression) || expression.properties.some(ts.isSpreadAssignment)) return undefined;
   if (expression.properties.some(property => property.name &&
@@ -171,7 +171,7 @@ function wrapperMethod(checker: ts.TypeChecker, node: ts.CallExpression): string
     ts.isCallExpression(candidate) && ownFunction(candidate) === binding && globalFetch(checker, candidate));
   const fetch = fetches.length === 1 ? fetches[0] : undefined;
   if (!fetch?.arguments[0] || !sameBinding(checker, fetch.arguments[0], first)) return undefined;
-  const selected = methodOption(fetch.arguments[1]);
+  const selected = httpRequestMethodOption(fetch.arguments[1]);
   if (typeof selected === "string" || (selected && ts.isStringLiteralLike(selected))) return typeof selected === "string" ? selected : selected.text;
   const second = binding.parameters[1]?.name;
   if (!selected || !second || !ts.isIdentifier(second) || binding.parameters[1]?.initializer ||
@@ -193,7 +193,7 @@ function discoverClientRequests({ file, checker }: BoundSource): ClientRequest[]
     const url = staticValue(checker, node.arguments[0]);
     const path = typeof url === "string" ? localHttpPath(url) : undefined;
     if (!path || !pathPattern.test(path)) continue;
-    const selected = globalFetch(checker, node) ? methodOption(node.arguments[1]) : wrapperMethod(checker, node);
+    const selected = globalFetch(checker, node) ? httpRequestMethodOption(node.arguments[1]) : wrapperMethod(checker, node);
     const method = typeof selected === "string" ? selected : selected && ts.isStringLiteralLike(selected) ? selected.text : undefined;
     if (method && methodPattern.test(method)) clients.push({ method, path, location: locationOf(node) });
   }

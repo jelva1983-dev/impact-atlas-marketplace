@@ -11,7 +11,7 @@ import type {
 import type { VerifiedSourceLink } from "../../core/application/verified-source-links.js";
 import type { TestTrace } from "../../core/application/test-observations.js";
 import type {
-  GenerationCandidate, GenerationLookup, GenerationStore, Page, PageRequest,
+  GenerationCandidate, GenerationLookup, GenerationStatus, GenerationStore, Page, PageRequest,
   PublicationStep, RecoveryReport
 } from "../../core/application/ports/generation-store.js";
 import {
@@ -29,6 +29,7 @@ import {
   calibrationSemanticRecordBytes
 } from "../../core/calibration/index.js";
 import { normalizeAnalysisContextId } from "../../core/application/analysis-context.js";
+import { currentDatabaseCatalogEntities } from "../../core/application/database-graph-contributor.js";
 import { sqliteMigrations } from "./migrations.js";
 import { assertExistingGenerationMatches } from "./sqlite-generation-identity.js";
 import {
@@ -156,6 +157,7 @@ export class SqliteAtlasStore implements GenerationStore {
   readonly #schemaVersion: number;
   #closed = false;
   #lastPublicationPerformance: readonly IndexPerformancePhase[] = [];
+  #lastGenerationStatus: GenerationStatus | undefined;
 
   constructor(databasePath: string, options: SqliteAtlasStoreOptions = {}) {
     const readOnly = options.readOnly ?? false;
@@ -1059,9 +1061,9 @@ export class SqliteAtlasStore implements GenerationStore {
     }
   }
 
-  readGeneration(snapshotId: SnapshotId): AtlasIndex | undefined {
+  #readGenerationHeader(snapshotId: SnapshotId): SqliteRow | undefined {
     this.#assertOpen();
-    const row = this.#database
+    return this.#database
       .prepare(
         this.#schemaVersion === 1
           ? `SELECT metadata_json, entity_count, edge_count
@@ -1070,6 +1072,56 @@ export class SqliteAtlasStore implements GenerationStore {
              FROM generations WHERE snapshot_id = ?`
       )
       .get(snapshotId) as SqliteRow | undefined;
+  }
+
+  #decodeGenerationHeader(row: SqliteRow, snapshotId: SnapshotId) {
+    const metadata = decodeMetadata(text(row, "metadata_json"), snapshotId);
+    if (this.#schemaVersion >= 2 &&
+      normalizeAnalysisContextId(metadata.scope.analysisContextId) !== text(row, "analysis_context_id")) {
+      throw new Error("Stored generation analysis context is inconsistent.");
+    }
+    return metadata;
+  }
+
+  readGenerationStatus(snapshotId: SnapshotId): GenerationStatus | undefined {
+    this.#assertOpen();
+    if (this.#lastGenerationStatus?.snapshotId === snapshotId) return this.#lastGenerationStatus;
+    const row = this.#readGenerationHeader(snapshotId);
+    if (!row) return undefined;
+    const counts = this.#database.prepare(`
+      SELECT
+        (SELECT count(*) FROM generation_entities WHERE snapshot_id = ?) AS entities,
+        (SELECT count(*) FROM generation_edges WHERE snapshot_id = ?) AS edges
+    `).get(snapshotId, snapshotId)!;
+    if (integer(counts, "entities") !== integer(row, "entity_count") ||
+      integer(counts, "edges") !== integer(row, "edge_count")) {
+      throw new Error("Stored generation is incomplete.");
+    }
+    const catalogs = this.#database.prepare(`
+      SELECT entity_json FROM generation_entities WHERE snapshot_id = ?
+      AND json_extract(entity_json, '$.kind') = 'database_object'
+      AND json_type(entity_json, '$.attributes.catalogId') = 'text'
+    `).all(snapshotId);
+    const status = {
+      ...this.#decodeGenerationHeader(row, snapshotId),
+      snapshotId,
+      catalogGraphCurrent: currentDatabaseCatalogEntities(catalogs.map(item => decodeEntity(text(item, "entity_json"))))
+    };
+    this.#lastGenerationStatus = status;
+    return status;
+  }
+
+  countGenerationEvidence(snapshotId: SnapshotId): number {
+    this.#assertOpen();
+    const count = this.#database.prepare(`
+      SELECT coalesce(sum(json_array_length(edge_json, '$.evidence')), 0) AS evidence
+      FROM generation_edges WHERE snapshot_id = ?
+    `).get(snapshotId)!;
+    return integer(count, "evidence");
+  }
+
+  readGeneration(snapshotId: SnapshotId): AtlasIndex | undefined {
+    const row = this.#readGenerationHeader(snapshotId);
     if (row === undefined) {
       return undefined;
     }
@@ -1120,16 +1172,8 @@ export class SqliteAtlasStore implements GenerationStore {
     ) {
       throw new Error("Stored generation is incomplete.");
     }
-    const metadata = decodeMetadata(text(row, "metadata_json"), snapshotId);
-    if (
-      this.#schemaVersion >= 2 &&
-      normalizeAnalysisContextId(metadata.scope.analysisContextId) !==
-      text(row, "analysis_context_id")
-    ) {
-      throw new Error("Stored generation analysis context is inconsistent.");
-    }
     return {
-      ...metadata,
+      ...this.#decodeGenerationHeader(row, snapshotId),
       graph: { snapshotId, entities, edges }
     };
   }

@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -25,11 +26,12 @@ import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDirectory, "..");
+const pluginRoot = process.argv[2] === undefined
+  ? path.join(projectRoot, "dist", "plugins", "impact-atlas")
+  : path.resolve(process.argv[2]);
+const expectedVersion = JSON.parse(readFileSync(path.join(projectRoot, "package.json"), "utf8")).version;
 const serverPath = path.join(
-  projectRoot,
-  "dist",
-  "plugins",
-  "impact-atlas",
+  pluginRoot,
   "server",
   "stdio-server.cjs"
 );
@@ -189,6 +191,9 @@ try {
   }
   await client.connect(transport);
   currentStep = "list tools";
+  if (client.getServerVersion()?.version !== expectedVersion) {
+    throw new Error(`Packaged MCP version does not match package.json (${expectedVersion}).`);
+  }
   const listed = await client.listTools();
   const names = listed.tools.map((tool) => tool.name);
   if (JSON.stringify(names) !== JSON.stringify(expectedTools)) {
@@ -203,13 +208,16 @@ try {
     "atlas_refresh"
   );
   currentStep = "status";
-  const status = data(
-    await client.callTool({
-      name: "atlas_status",
-      arguments: { root: fixtureRoot }
-    }),
-    "atlas_status"
-  );
+  const statusResult = await client.callTool({
+    name: "atlas_status",
+    arguments: { root: fixtureRoot }
+  });
+  const status = data(statusResult, "atlas_status");
+  const expectedRelease = JSON.parse(readFileSync(path.resolve(serverPath, "../../release.json"), "utf8"));
+  const runtime = statusResult.structuredContent.runtime;
+  if (runtime?.state !== "current" || runtime.loadedRelease !== expectedRelease ||
+      runtime.installedRelease !== expectedRelease || status.projectCoverage?.index?.generation !== status.snapshotId)
+    throw new Error("Status did not identify the loaded release and covered generation.");
   if (
     refresh.databaseReferenceDiagnostics?.totalCount !== 2 ||
     status.databaseReferenceDiagnostics?.totalCount !== 2 ||

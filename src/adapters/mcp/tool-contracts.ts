@@ -1,4 +1,7 @@
 import type { inputCoverage } from "../../core/application/input-coverage.js";
+import type { projectCoverage } from "../../core/application/project-coverage.js";
+import type { ChangeTestResults } from "../../core/application/change-test-results.js";
+import type { atlasRuntimeIdentity } from "./runtime-identity.js";
 import type {
   AnalysisScope,
   ApplicationDatabaseReferenceDiagnosticVisibility,
@@ -13,7 +16,8 @@ import type {
   WorkspaceIdentity
 } from "../../core/index.js";
 import type { CalibrationStatusSummary } from "../../core/calibration/index.js";
-import type { diagnoseLocators, diagnoseFiles, summarizeImpact } from "../../core/application/change-workflow.js";
+import type { compactFileInventory, diagnoseLocators, diagnoseFiles, summarizeImpact, verifiedContextPlan } from "../../core/application/change-workflow.js";
+import type { ContextCheck, compactContextFiles } from "../../core/application/verified-context.js";
 import type { releaseReadiness } from "../../core/application/release-readiness.js";
 import type { reviewCommits } from "../review/commit-review.js";
 import type { SymbolSearch } from "../needle3/impact-symbol.js";
@@ -47,7 +51,7 @@ export interface AtlasToolError {
 }
 
 export type AtlasToolResult<T> =
-  | { readonly ok: true; readonly data: T }
+  | { readonly ok: true; readonly data: T; readonly runtime?: ReturnType<ReturnType<typeof atlasRuntimeIdentity>> }
   | { readonly ok: false; readonly error: AtlasToolError };
 
 export interface AtlasToolLimits {
@@ -81,6 +85,7 @@ export interface AtlasStatusData {
   readonly totals?: { readonly indexedFiles: number; readonly entities: number; readonly edges: number;
     readonly parseFailures: number; readonly skippedInputs: number };
   readonly inputCoverage?: ReturnType<typeof inputCoverage>;
+  readonly projectCoverage?: ReturnType<typeof projectCoverage>;
   readonly testObservations?: {readonly runs:number; readonly pairs:number};
   readonly indexed: boolean;
   readonly generationCompatibility: "not_indexed" | "compatible" | "incompatible";
@@ -102,11 +107,17 @@ export interface AtlasImpactInput extends AtlasWorkspaceInput {
     | { readonly kind: "diagnose"; readonly traceSteps?: boolean | undefined; readonly cursor?: string | undefined }
     | { readonly kind: "files"; readonly cursor?: string | undefined; readonly changed?: boolean | undefined;
         readonly atGeneration?: string | undefined
+        readonly compact?: boolean | undefined
         readonly inspect?: "sites" | "deep" | undefined
         readonly inspectFiles?: readonly string[] | undefined
         readonly inspectSiteOffset?: number | undefined }
     | { readonly kind: "summary"; readonly changed?: boolean | undefined; readonly intent?: "signature" | undefined;
-        readonly includeExcerpt?: boolean | undefined; readonly plannedFiles?: readonly string[] | undefined }
+        readonly includeExcerpt?: boolean | undefined; readonly plannedFiles?: readonly string[] | undefined;
+        readonly baselineGeneration?: string | undefined; readonly verificationCursor?: string | undefined;
+        readonly testResults?: ChangeTestResults | undefined; readonly incomingHttp?: boolean | undefined }
+    | { readonly kind: "context"; readonly atGeneration?: string | undefined; readonly files?: readonly string[] | undefined;
+        readonly includeSources?: boolean | undefined; readonly compact?: boolean | undefined;
+        readonly forceRead?: boolean | undefined; readonly cursor?: string | undefined }
     | { readonly kind: "review" }
     | {
         readonly kind: "release";
@@ -128,8 +139,16 @@ export interface AtlasImpactInput extends AtlasWorkspaceInput {
 
 export type AtlasWorkflowResult = { readonly snapshotId: SnapshotId } & (
   | { readonly workflow: "diagnose"; readonly report: ReturnType<typeof diagnoseLocators> }
-  | { readonly workflow: "files"; readonly report: ReturnType<typeof diagnoseFiles> }
+  | { readonly workflow: "files"; readonly report: ReturnType<typeof diagnoseFiles> | ReturnType<typeof compactFileInventory> }
   | { readonly workflow: "summary"; readonly report: ReturnType<typeof summarizeImpact> }
+  | { readonly workflow: "context"; readonly report:
+      (ReturnType<typeof verifiedContextPlan>["report"] |
+        (Pick<ReturnType<typeof verifiedContextPlan>["report"], "completeness" | "totalFiles" | "unselectedFiles" |
+          "totalSites" | "nextCursor"> & {
+          format: "compact"; files: ReturnType<typeof compactContextFiles>;
+          outsideScope?: readonly string[] | undefined; filesWithoutSites?: readonly string[] | undefined;
+          pageProof?: string | undefined
+        })) & { storage: "available" | "unavailable" } }
   | { readonly workflow: "review"; readonly report: ReturnType<typeof reviewCommits> }
   | { readonly workflow: "release"; readonly report: ReturnType<typeof releaseReadiness> }
 );
@@ -155,6 +174,7 @@ export type AtlasPathOutput = AtlasToolResult<PathResult>;
 
 export interface AtlasRefreshInput extends AtlasWorkspaceInput {
   readonly mode?: "incremental" | "full" | undefined;
+  readonly contextCheck?: ContextCheck | undefined;
 }
 
 export interface AtlasRefreshRuntimeIdentity {
@@ -217,4 +237,5 @@ export interface AtlasRefreshData {
   readonly refreshProvenance: AtlasRefreshProvenance;
 }
 
-export type AtlasRefreshOutput = AtlasToolResult<AtlasRefreshData>;
+export type AtlasRefreshOutput = AtlasToolResult<AtlasRefreshData |
+  { readonly snapshotId: SnapshotId; readonly contextCheck: { readonly acknowledged: number } }>;

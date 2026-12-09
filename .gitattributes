@@ -1,0 +1,2 @@
+plugins/impact-atlas/** -text
+plugins/impact-atlas/releases/**/hooks/refresh.cjs -whitespace

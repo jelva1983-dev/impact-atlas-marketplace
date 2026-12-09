@@ -8,7 +8,7 @@ unresolved calls, dynamic targets, and traversal limits.
 
 ## Install in Codex
 
-With Node.js 24 and Git installed, add this marketplace:
+With Node.js 24.15 or newer and Git installed, add this marketplace:
 
 ~~~sh
 codex plugin marketplace add jelva1983-dev/impact-atlas-marketplace
@@ -17,6 +17,8 @@ codex plugin marketplace add jelva1983-dev/impact-atlas-marketplace
 Open **Plugins** in the Codex desktop app, select **Impact Atlas** as the
 marketplace source, and install **Impact Atlas**. Run it in a local chat
 opened in the Git worktree you want to analyze. Start with `atlas_status`.
+See the [Codex integration guide](docs/CODEX_INTEGRATION.md) for
+upgrade and verification steps.
 If the MCP client has not authorized the exact worktree root, follow the
 explicit local MCP setup below for that root.
 
@@ -58,13 +60,34 @@ and the optional session hook can be configured separately.
 2. If the generation is missing or stale, run `atlas_refresh` with
    `mode: "incremental"` for that same worktree. Check status again.
 3. For an exact symbol such as `src/service.ts#run`, call `atlas_impact`
-   with `workflow: {"kind":"summary"}` or `{"kind":"files"}`. Read the
-   prioritized files and tests, then trace a specific relationship with
+   with `workflow: {"kind":"summary"}` or `{"kind":"files","compact":true}`.
+   A description can return candidate symbols. Verify the intended candidate
+   and repeat the query with its exact locator. Read the
+   prioritized source ranges and tests, then trace a specific relationship with
    `atlas_path` or inspect an edge with `atlas_explain`.
-4. Check the coverage verdict and evidence. A dynamic target or a truncated
-   search can leave affected files outside the current result. The
+4. Check the coverage verdict and follow `nextChecks` when the report is
+   incomplete. A dynamic target or a truncated search can leave affected
+   files outside the current result. The
    [selected-change diagnostics](docs/input-coverage-and-test-traces.md)
    show how to inspect those gaps by file and line.
+5. Save the summary's `generation` before editing. Refresh after editing
+   and repeat the same query with
+   `workflow: {"kind":"summary","baselineGeneration":"<saved generation>"}`.
+   Check the indexed relationship changes and `verifyAgain` files. Add
+   `plannedFiles` to flag edits outside the intended scope. The comparison
+   uses both saved graphs and reports incomplete coverage when either side
+   has gaps.
+
+For repeated work, request
+`workflow: {"kind":"context","compact":true,"includeSources":true}`
+for one exact locator. Read the merged source ranges and follow
+`nextCursor` for additional indexed sites. After checking a page,
+acknowledge it with `atlas_refresh` using
+`contextCheck: {generation, target, files, cursor, pageProof}`. Use
+the same file selection and cursor as the page request, with no cursor
+for the first page. Later Codex sessions using the same local Atlas state
+can reuse unchanged source evidence. Report incomplete coverage and verify
+unavailable sites in source. The persisted state contains receipt IDs.
 
 ## Build and verify from source
 

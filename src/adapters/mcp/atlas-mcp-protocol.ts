@@ -6,6 +6,7 @@ import {
 import { fileURLToPath } from "node:url";
 
 import type { AtlasMcpService } from "./atlas-mcp-service.js";
+import { atlasRuntimeIdentity } from "./runtime-identity.js";
 import {
   atlasExplainInputSchema,
   atlasExplainOutputSchema,
@@ -23,10 +24,11 @@ export const atlasMcpInstructions =
   "Call atlas_status before impact analysis. Workspace roots must be authorized by the MCP client roots capability or trusted server startup configuration. On incompatibility, verify the connected server via capabilities.extractorVersions and compare status on a new configured connection. If versions are absent, differ, or only the new connection accepts that generation, reconnect before refreshing. If the current analyzer has no fresh, compatible generation, call atlas_refresh after approval. Treat incomplete completeness as blocking, preserve evidence confidence, and report truncation. Atlas writes only application-owned local state and operates locally.";
 
 export function createAtlasMcpProtocol(
-  getService: () => AtlasMcpService | Promise<AtlasMcpService>
+  getService: () => AtlasMcpService | Promise<AtlasMcpService>,
+  runtime = atlasRuntimeIdentity()
 ): McpServer {
   const server = new McpServer(
-    { name: "impact-atlas", version: "0.1.0" },
+    { name: "impact-atlas", version: "0.2.0" },
     { instructions: atlasMcpInstructions }
   );
   let protocolRootsNeedSync = true;
@@ -50,6 +52,7 @@ export function createAtlasMcpProtocol(
     }
     return service;
   };
+  const respond = <T>(operation: () => T | Promise<T>) => toolResult(operation, runtime);
 
   server.registerTool(
     "atlas_status",
@@ -62,7 +65,7 @@ export function createAtlasMcpProtocol(
       annotations: readOnlyAnnotations()
     },
     async (input) =>
-      toolResult(async () => {
+      respond(async () => {
         const service = await readyService();
         return service.status(input);
       })
@@ -79,7 +82,7 @@ export function createAtlasMcpProtocol(
       annotations: readOnlyAnnotations()
     },
     async (input) =>
-      toolResult(async () => {
+      respond(async () => {
         const service = await readyService();
         return input.workflow ? service.workflow(input) : service.impact(input);
       })
@@ -96,7 +99,7 @@ export function createAtlasMcpProtocol(
       annotations: readOnlyAnnotations()
     },
     async (input) =>
-      toolResult(async () => {
+      respond(async () => {
         const service = await readyService();
         return service.explain(input);
       })
@@ -113,7 +116,7 @@ export function createAtlasMcpProtocol(
       annotations: readOnlyAnnotations()
     },
     async (input) =>
-      toolResult(async () => {
+      respond(async () => {
         const service = await readyService();
         return service.path(input);
       })
@@ -124,7 +127,7 @@ export function createAtlasMcpProtocol(
     {
       title: "Refresh the Impact Atlas index",
       description:
-        "Publish a graph with input coverage, verify a source link, or import/remove a client-reported testTrace for the current generation. Writes only Atlas state. Never runs project tests or edits repository code.",
+        "Publish a graph, verify a source link, import or remove a test trace, or acknowledge selected verified context. Writes only local Atlas state.",
       inputSchema: atlasRefreshInputSchema,
       outputSchema: atlasRefreshOutputSchema,
       annotations: {
@@ -135,8 +138,9 @@ export function createAtlasMcpProtocol(
       }
     },
     async (input) =>
-      toolResult(async () => {
+      respond(async () => {
         const service = await readyService();
+        if (input.contextCheck) return service.recordContextCheck(input, input.contextCheck);
         if (input.testTrace) return service.recordTestTrace(input, input.testTrace);
         return input.sourceLink === undefined
           ? service.refresh(input) : service.recordSourceLink(input, input.sourceLink);
@@ -190,11 +194,12 @@ function readOnlyAnnotations() {
 }
 
 async function toolResult<T>(
-  operation: () => T | Promise<T>
+  operation: () => T | Promise<T>,
+  runtime: ReturnType<typeof atlasRuntimeIdentity>
 ): Promise<CallToolResult> {
   try {
     const data = await operation();
-    const envelope = { ok: true as const, data };
+    const envelope = { ok: true as const, data, runtime: runtime() };
     return {
       structuredContent: envelope,
       content: [

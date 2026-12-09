@@ -16,7 +16,7 @@ import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { AtlasEngine } from "../../src/core/application/atlas-engine.js";
 import {
-  diagnose, diagnoseFiles, diagnoseLocators,
+  compactFileInventory, diagnose, diagnoseFiles, diagnoseLocators,
   entryPoints,
   reviewImpact, summarizeImpact,
 } from "../../src/core/application/change-workflow.js";
@@ -96,6 +96,121 @@ it("finds a stack frame and keeps partial or ambiguous selections explicit", () 
   ).toBe(true);
 });
 
+it("ranks described declarations above mocks, result types and unrelated test names", () => {
+  const f = fixture();
+  f.save("src/delivery.ts", [
+    "export interface ReplayQueuedDeliveryEventResult { received: boolean }",
+    "export function replayQueuedDeliveryEvent(): ReplayQueuedDeliveryEventResult { return {received:true}; }",
+    "export function replayDeliveryEvent() { return false; }"
+  ].join("\n"));
+  f.save("tests/delivery.test.ts", "export const mockReplayQueuedDeliveryEvent = () => ({ received: true });");
+  f.save("tests/navigation.test.ts", "export function acceptsOnlyTheExactMainFrameAndReturnsOnlyToThePackagedShell() {}");
+  f.save("src/billing/lookup.ts", "export function lookup() { return 'billing'; }");
+  f.save("src/tenant/settings.ts", "export function lookup() { return 'settings'; }");
+  const index = new AtlasEngine().index(f.root, ["node:test"]);
+  const description = "Find the function we use to replay a queued delivery event and show the callers and tests affected by changing what it returns.";
+  expect(entryPoints(index, description)[0]).toMatchObject({
+    name: "replayQueuedDeliveryEvent", path: "src/delivery.ts", reason: "identifier_words"
+  });
+  expect(diagnose(index, description).selection).toBe("choose_candidate");
+  expect(entryPoints(index, "Find the function that replays queued delivery events.")[0]?.name)
+    .toBe("replayQueuedDeliveryEvent");
+  expect(entryPoints(index, "Find the interface for the result of a queued delivery event replay.")[0]?.name)
+    .toBe("ReplayQueuedDeliveryEventResult");
+  expect(entryPoints(index, "Find the lookup function for tenant settings.")[0]?.path).toBe("src/tenant/settings.ts");
+  expect(entryPoints(index, "src/delivery.ts#replayDeliveryEvent")[0]?.reason).toBe("exact_locator");
+});
+
+it("ranks Kotlin methods by their own names and uses the owner to disambiguate them", () => {
+  const f = fixture();
+  f.save("app/src/main/kotlin/demo/AppLanguage.kt", "package demo\nenum class AppLanguage { English }");
+  f.save("app/src/main/kotlin/demo/UserSessionManager.kt", [
+    "package demo",
+    "class UserSessionManager {",
+    "  fun saveAppLanguage(language: AppLanguage) = Unit",
+    "  fun clear() = Unit",
+    "}",
+    "class BillingCache { fun clear() = Unit }",
+  ].join("\n"));
+  const index = new AtlasEngine().index(f.root, ["node:development"]);
+  expect(entryPoints(index, "Find the method that saves the app language preference.")[0]?.name)
+    .toBe("UserSessionManager.saveAppLanguage");
+  expect(entryPoints(index, "Find the method that clears the billing cache.")[0]?.name)
+    .toBe("BillingCache.clear");
+});
+
+it("follows imported Kotlin receiver annotations through members, parameters and lexical shadowing", () => {
+  const f = fixture();
+  const source = "app/src/main/kotlin";
+  const targetFile = source + "/data/Session.kt";
+  const fieldFile = source + "/ui/Screen.kt";
+  const parameterFile = source + "/ui/Rendering.kt";
+  const shadowFile = source + "/ui/Unrelated.kt";
+  f.save(targetFile, "package data\nclass Session { fun save() = Unit }");
+  f.save(fieldFile, [
+    "package ui", "import data.Session", "interface Handler { fun notifyReady() }", "class Screen {",
+    "  private lateinit var holder: Session",
+    "  fun onRender() { callback(object : Handler { override fun notifyReady() { holder.save() } }) }", "}"
+  ].join("\n"));
+  f.save(parameterFile, [
+    "package ui", "import data.Session as ImportedSession",
+    "fun draw(holder: ImportedSession) { holder.save() }"
+  ].join("\n"));
+  f.save(shadowFile, [
+    "package ui", "import data.Session", "class Other { fun save() = Unit }",
+    "fun mock(holder: Session) { callback { holder -> holder.save() } }",
+    "fun shadow(holder: Session) { val holder = Other(); holder.save() }"
+  ].join("\n"));
+  const index = new AtlasEngine().index(f.root, ["node:development"]);
+  const target = targetFile + "#Session.save";
+  const report = diagnoseFiles(index, target).impact!;
+  expect(report.files.map(item => item.path)).toEqual([parameterFile, fieldFile].sort());
+  expect(summarizeImpact(index, [target]).reports[0]).toMatchObject({
+    counts: { locations: { directPossible: 2 } }
+  });
+  expect(index.graph.edges.some(edge => edge.condition === "kotlin-typed-receiver")).toBe(false);
+});
+
+it("includes source-text tests only when a verified read and assertion reach the selected declaration", () => {
+  const f = fixture();
+  f.save("src/dispatch.ts", [
+    "export function dispatchEvent() { return guardEventBeforeDispatch(); }",
+    "function guardEventBeforeDispatch() { return 'guarded'; }",
+    "export function unrelated() { return 'other'; }"
+  ].join("\n"));
+  const reader = [
+    "import { readFileSync } from 'node:fs';",
+    "import path from 'node:path';",
+    "const root = process.cwd();",
+    "function read(p: string) { return readFileSync(path.join(root, p), 'utf8'); }",
+    "const source = read('src/dispatch.ts');"
+  ];
+  f.save("tests/guard.test.ts", [...reader,
+    "test('source contract', () => expect(source).toContain('guardEventBeforeDispatch'));"].join("\n"));
+  f.save("tests/transformed.test.ts", [...reader.slice(0, 3),
+    "function read(p: string) { return readFileSync(path.join(root, p), 'utf8').slice(0, 4); }",
+    ...reader.slice(4), "test('other text', () => expect(source).toContain('guardEventBeforeDispatch'));"].join("\n"));
+  f.save("tests/shadowed.test.ts", [...reader,
+    "function expect(_: string) { return { toContain(_: string) {} }; }",
+    "test('other assertion', () => expect(source).toContain('guardEventBeforeDispatch'));"].join("\n"));
+  f.save("tests/negative.test.ts", [...reader,
+    "test('no text', () => expect(source).not.toContain('guardEventBeforeDispatch'));"].join("\n"));
+  f.git("add", ".");
+  f.git("commit", "-m", "add source contracts");
+  const index = new AtlasEngine().index(f.root, ["node:development"]);
+  const target = "src/dispatch.ts#dispatchEvent";
+  const report = diagnose(index, target).impact!;
+  expect(report.tests.map(row => row.test.path)).toEqual(["tests/guard.test.ts"]);
+  expect(report.tests[0]?.chain[0]).toMatchObject({
+    relation: "tests", confidence: "may", location: { path: "tests/guard.test.ts", startLine: 6 }
+  });
+  expect(diagnoseFiles(index, target).impact?.files.map(row => row.path)).toContain("tests/guard.test.ts");
+  expect(diagnose(index, "src/dispatch.ts#unrelated").impact?.tests).toEqual([]);
+  expect(diagnose(index, target, 0).impact?.tests).toEqual([]);
+  f.save("tests/guard.test.ts", "test('changed since indexing', () => {});");
+  expect(diagnose(index, target).impact?.tests).toEqual([]);
+});
+
 it("follows declarations selected by file and narrows a staged and unstaged diff to changed declarations", () => {
   const f = fixture();
   const target = "src/cost.ts";
@@ -149,14 +264,78 @@ it("ranks signature witnesses, retains re-exports, and checks a saved plan again
   expect(summary.planComparison).toMatchObject({state:"compared", outsidePlan:1, insidePlan:1, examplesOutsidePlan:["src/extra.ts"]});
   const report = summary.reports[0]!;
   expect(report.firstRead).toEqual(expect.arrayContaining([
-    expect.objectContaining({path:"src/cart.ts", line:2, excerpt:expect.stringContaining("computeTotal(5)"), witness:expect.objectContaining({hops:1})}),
+    expect.objectContaining({path:"src/cart.ts", line:2, range:{startLine:1,endLine:2}, excerptState:"verified",
+      excerpt:expect.stringContaining("computeTotal(5)"), witness:expect.objectContaining({hops:1})}),
     expect.objectContaining({path:"src/public.ts", reason:"exports", line:1}),
     expect.objectContaining({path:"tests/cart.test.ts", test:true})
   ]));
   expect(report.coverage).toHaveProperty("examinedScope.frontierNeighbors");
+  expect(report).toMatchObject({ targetRead:{ path:"src/cost.ts", reason:"declaration" } });
   expect(summarizeImpact(index,[target]).reports[0]?.firstRead?.every(row => !("excerpt" in row))).toBe(true);
   f.save("src/cart.ts", "export const changed = true;\n");
   expect(details().reports[0]!.firstRead?.find(row => row.path === "src/cart.ts")?.excerpt).toBeUndefined();
+  expect(details().reports[0]!.firstRead?.find(row => row.path === "src/cart.ts")?.excerptState).toBe("stale");
+});
+
+it("offers a scoped next check when traversal stops or a reached input failed analysis", () => {
+  const f = fixture();
+  const index = new AtlasEngine().index(f.root, ["node:test"]);
+  const target = "src/cost.ts#computeTotal";
+  expect(summarizeImpact(index, [target], 0).reports[0]).toMatchObject({
+    completeness: "incomplete",
+    nextChecks: [expect.objectContaining({ kind: "follow_frontier", path: "src/cart.ts", reason: "depth" })]
+  });
+  const partial = { ...index, scope: { ...index.scope, parseFailures: [
+    { path: "src/cart.ts", extractorId: "test-extractor", message: "Selected input failed" },
+    { path: "src/unrelated.ts", extractorId: "test-extractor", message: "Unrelated input failed" }
+  ] } };
+  expect(summarizeImpact(partial, [target]).reports[0]?.nextChecks).toEqual([
+    expect.objectContaining({ kind: "inspect_input", path: "src/cart.ts", reason: "Selected input failed" })
+  ]);
+});
+
+it("compares indexed dependencies across an overlay, pages rechecks and keeps moved evidence stable", () => {
+  const f = fixture();
+  const target = "src/cost.ts#computeTotal";
+  f.save("src/preexisting.ts", "export const preexisting = true;");
+  f.save("src/drop.ts", "import { computeTotal } from './cost'; export const drop = computeTotal(1);");
+  const baseline = new AtlasEngine().index(f.root, ["node:test"]);
+  rmSync(path.join(f.root, "src/drop.ts"));
+  f.save("src/cart.ts", "\nimport { computeTotal } from './cost';\nexport function cartTotal() { return computeTotal(2); }\n");
+  for (let i = 0; i < 13; i++) {
+    f.save(`src/new-${i}.ts`, `import { computeTotal } from './cost'; export const value${i} = computeTotal(${i});`);
+  }
+  const current = new AtlasEngine().index(f.root, ["node:test"]);
+  const run = (verificationCursor?: string, depth?: number) => summarizeImpact(current, [target], depth, undefined,
+    false, { plannedFiles: ["src/cart.ts"], verificationCursor }, { baseline, current });
+  const summary = run();
+  expect(summary.planComparison).toMatchObject({ changedFiles: 15, insidePlan: 1, outsidePlan: 14 });
+  expect(summary.reports[0]).toMatchObject({
+    firstRead: expect.arrayContaining([expect.objectContaining({ path: "src/cart.ts", sourceChange: "modified" })]),
+    comparison: {
+      state: "compared", fileDelta: { added: 13, removed: 1 },
+      relations: { counts: { added: expect.any(Number), removed: expect.any(Number) } },
+      verifyAgain: { total: expect.any(Number), nextCursor: expect.any(String) }
+    }
+  });
+  const delta = summary.reports[0]!.comparison!;
+  if (delta.state !== "compared") throw new Error("Missing comparison");
+  const next = delta.verifyAgain.nextCursor!;
+  const second = run(next).reports[0]!.comparison!;
+  if (second.state !== "compared") throw new Error("Missing comparison page");
+  const verified = [...delta.verifyAgain.files, ...second.verifyAgain.files];
+  expect(new Set(verified.map(file => file.path)).size).toBe(delta.verifyAgain.total);
+  expect(verified).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path: "src/drop.ts", membership: "left", readFrom: "baseline_graph" })
+  ]));
+  expect(delta.relations.examples.some(edge => edge.from === "cartTotal" || edge.to === "cartTotal")).toBe(false);
+  expect(() => run(next, 1)).toThrow("Invalid verification cursor");
+
+  f.save("src/cost.ts", "export const replacement = true;");
+  const removed = new AtlasEngine().index(f.root, ["node:test"]);
+  expect(summarizeImpact(removed, [target], undefined, undefined, false, {}, { baseline, current: removed })
+    .reports[0]?.comparison).toMatchObject({ state: "compared", completeness: "incomplete",
+    selection: { before: "resolved", after: "no_match" } });
 });
 
 it("traces plain Node HTTP routes, manifest tests, and a source-proven PostgreSQL migration loader", () => {
@@ -191,6 +370,14 @@ it("traces plain Node HTTP routes, manifest tests, and a source-proven PostgreSQ
     "await fetch(base + '/overview');"
   ].join("\n"));
   f.save("scripts/unrelated.ts", "fetch('https://unrelated.example/overview');");
+  f.save("scripts/overview-probe.ts", [
+    "export async function inspect(base: string) {",
+    "  return fetch(`${base}/overview`, { method: 'GET' });",
+    "}",
+    "export async function change(base: string) {",
+    "  return fetch(`${base}/overview`, { method: 'POST' });",
+    "}"
+  ].join("\n"));
   f.save("src/store.ts", [
     "import pg from 'pg';",
     "import { readdir, readFile } from 'node:fs/promises';",
@@ -221,6 +408,14 @@ it("traces plain Node HTTP routes, manifest tests, and a source-proven PostgreSQ
     expect.objectContaining({ path: "scripts/check-server.ts", isTest: true })
   ]));
   expect(report.files.map(item => item.path)).not.toContain("scripts/unrelated.ts");
+  const summary = summarizeImpact(index, ["GET /overview"], undefined, undefined, false, { incomingHttp: true });
+  expect(summary.reports[0]?.coverage).toMatchObject({
+    incomingHttp: { matches: 1, candidates: [
+      { path: "scripts/overview-probe.ts", line: 2, method: "GET", requestPath: "/overview",
+        reason: "runtime_base_url_unverified", matchingRoutes: 1 }
+    ] }
+  });
+  expect(report.files.map(item => item.path)).not.toContain("scripts/overview-probe.ts");
   const table = resolveEntityReference(index, "public.runtime_events");
   const allowedRelations = ["contains", "executes", "migrates"] as const;
   const fromFile = pathQuery(index, "src/store.ts", table.id, 8, 500, {allowedRelations});
@@ -605,6 +800,13 @@ it("retains confirmed call paths alongside shorter imports and separate physical
   const more = diagnoseFiles(wide,seed.id,7,150,first.page.nextCursor!).impact!;
   expect(new Set([...first.files,...more.files].map(row=>row.path)).size).toBe(101);
   expect(more.page.nextCursor).toBeNull();
+  const compact = compactFileInventory(wide, seed.id).impact!;
+  const remaining = compactFileInventory(wide, seed.id, 7, 150, compact.page.nextCursor!).impact!;
+  expect(compact.page).toEqual(first.page);
+  expect(remaining.page).toEqual(more.page);
+  expect([...compact.files, ...remaining.files].map(row => row.path))
+    .toEqual([...first.files, ...more.files].map(row => row.path));
+  expect(() => compactFileInventory(wide, seed.id, 6, 150, compact.page.nextCursor!)).toThrow(/cursor/i);
   expect(() => diagnoseFiles(wide,seed.id,6,150,first.page.nextCursor!)).toThrow(/cursor/i);
   expect(() => diagnoseFiles(wide,many[0]!.id,7,150,first.page.nextCursor!)).toThrow(/cursor/i);
   expect(() => diagnoseFiles(wide,"missingxyz",7,150,first.page.nextCursor!)).toThrow(/cursor/i);

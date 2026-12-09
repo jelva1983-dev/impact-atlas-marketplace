@@ -8,11 +8,20 @@ import {
 } from "./graph-query-index.js";
 import { routineSourceMentions } from "./routine-source-mentions.js";
 import { staticEvidenceConfidence } from "./active-reachability.js";
-import { AmbiguousEntityReference, impactQuery, pathQuery, resolveEntityReference } from "./graph-queries.js";
+import { AmbiguousEntityReference, EntityNotFoundError, impactQuery, pathQuery, resolveEntityReference } from "./graph-queries.js";
 import { compareWorkspacePlan, readWorkspaceTextChanges } from "../workspace/git-workspace.js";
-import { readBoundedTypeScriptSource } from "../workspace/bounded-workspace-file.js";
+import { normalizeWorkspaceRelativePath, readBoundedTypeScriptSource } from "../workspace/bounded-workspace-file.js";
 import { inspectSelectedSites, type SiteInspectionMode } from "./selected-site-analysis.js";
 import { ANDROID_HTTP_CONTRACT_CONDITION } from "./kotlin-http-contract-tests.js";
+import {
+  compareImpactRelations, compareImpactWorkspace, impactFileChange, impactInputHashes
+} from "./change-impact-comparison.js";
+import { MAX_CONTEXT_FILES, MAX_CONTEXT_RECEIPTS, projectVerifiedContext, type ContextAnchor } from "./verified-context.js";
+import { rankSymbolsByDescription } from "./symbol-description-ranking.js";
+import { sourceTextTestEdges } from "./source-text-test-evidence.js";
+import { bindChangeTestResults, changeTestVerification, type ChangeTestResults } from "./change-test-results.js";
+import { inspectIncomingHttp } from "./incoming-http-candidates.js";
+import { kotlinReceiverEdges } from "./kotlin-receiver-evidence.js";
 
 function locationOf(index: AtlasIndex, entity: GraphEntity) {
   const incoming =
@@ -60,14 +69,6 @@ export function symbolsAt(
           ),
       ),
   );
-}
-
-function words(s: string) {
-  return s
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .split(/[^\p{L}\d]+/u)
-    .filter(Boolean);
 }
 
 export function entryPoints(index: AtlasIndex, input: string) {
@@ -144,21 +145,7 @@ export function entryPoints(index: AtlasIndex, input: string) {
     }
     return [...hits.values()].slice(0, 8);
   }
-  const terms = new Set(words(input).filter((w) => w.length > 1));
-  const scores = index.graph.entities
-    .filter((e) => e.kind === "symbol" || e.kind === "route")
-    .map((e) => {
-      const names = new Set(words(e.name));
-      return { e, score: [...terms].filter((w) => names.has(w)).length };
-    })
-    .filter((x) => x.score > 0)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        a.e.name.localeCompare(b.e.name) ||
-        a.e.id.localeCompare(b.e.id),
-    );
-  return scores.slice(0, 8).map(({ e }) => add(e, "identifier_words"));
+  return rankSymbolsByDescription(index.graph.entities, input).map(entity => add(entity, "identifier_words"));
 }
 
 function step(edge: DependencyEdge) {
@@ -179,6 +166,8 @@ function step(edge: DependencyEdge) {
 type ImpactSite = {
   path: string;
   line: number;
+  column: number;
+  endLine: number;
   relation: DependencyEdge["relation"];
   direct: boolean;
   confirmed: boolean;
@@ -203,7 +192,8 @@ function recordImpactSites(
     if (!previous || (direct && !previous.direct) ||
         (direct === previous.direct && (confirmed && !previous.confirmed ||
           confirmed === previous.confirmed && signatureRelation(edge.relation) && !signatureRelation(previous.relation)))) {
-      sites.set(key, { path: loc.path, line: loc.startLine, relation: edge.relation, direct, confirmed, edge, remaining });
+      sites.set(key, { path: loc.path, line: loc.startLine, column: loc.startColumn, endLine: loc.endLine ?? loc.startLine,
+        relation: edge.relation, direct, confirmed, edge, remaining });
     }
   }
 }
@@ -216,6 +206,7 @@ function collectReviewImpact(
   cursor?: string,
   evidenceFiles?: Set<string>,
   sites?: Map<string, ImpactSite>,
+  relations?: Map<string, DependencyEdge>,
 ) {
   if (
     !Number.isInteger(maxDepth) ||
@@ -238,6 +229,14 @@ function collectReviewImpact(
     offset = Number(match[2]);
   }
   const reverse = getDirectionalGraphEdgeIndex(index.graph, "reverse");
+  const sourceTests = maxDepth === 0 ? undefined : sourceTextTestEdges(index, seeds.slice(0, limit));
+  const kotlinCalls = maxDepth === 0 ? undefined : kotlinReceiverEdges(index, seeds.slice(0, limit));
+  const incoming = (target: EntityId) => {
+    const indexed = reverse.get(target) ?? [];
+    const tests = sourceTests?.get(target);
+    const calls = kotlinCalls?.get(target);
+    return tests || calls ? [...indexed, ...tests ?? [], ...calls ?? []] : indexed;
+  };
   const entities = getGraphEntityQueryIndex(index.graph).entityById;
   const queue = seeds
     .slice(0, limit)
@@ -282,7 +281,7 @@ function collectReviewImpact(
   // callers. Within the hard limit every direct relationship gets first claim.
   const pendingDirect = new Set<EntityId>();
   for (const seed of queue) {
-    for (const edge of reverse.get(seed.e.id) ?? []) {
+    for (const edge of incoming(seed.e.id)) {
       if (edge.relation !== "contains" && edge.relation !== "exports" && !isReceiptReference(edge) && !seen.has(edge.source) &&
           entities.has(edge.source) && edge.evidence.some(item => !item.stale)) pendingDirect.add(edge.source);
     }
@@ -308,7 +307,7 @@ function collectReviewImpact(
     const scheduled = new Set(queue.map(item => item.e.id));
     for (let i = 0; i < queue.length; i++) {
       const { e, path } = queue[i]!;
-      for (const edge of reverse.get(e.id) ?? []) {
+      for (const edge of incoming(e.id)) {
         if (
           (pass === "executable" && !executable.has(edge.relation)) ||
           edge.relation === "contains" ||
@@ -335,6 +334,7 @@ function collectReviewImpact(
             if (!evidence.stale && evidence.location?.path) evidenceFiles.add(evidence.location.path);
           }
           if (sites) recordImpactSites(edge, path, index.scope.profiles, sites);
+          relations?.set(edge.id, edge);
         }
         const explicitTest = edge.relation === "tests";
         if (seedIds.has(e.id) && !explicitTest) direct.add(from.id);
@@ -587,12 +587,16 @@ function confirmedTestChainFiles(
   return files;
 }
 
-function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[], requestedDepth?: number, requestedEntities?: number) {
+type ContextSite = Pick<ImpactSite, "path" | "line" | "column" | "endLine" | "relation" | "edge">;
+type ContextScope = { targetPath: string; files?: readonly string[] | undefined };
+
+function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[], requestedDepth?: number,
+  requestedEntities?: number, relations?: Map<string, DependencyEdge>, context?: ContextScope) {
   let maxDepth = requestedDepth ?? 7;
   let maxEntities = requestedEntities ?? 150;
   const evidenceFiles = new Set<string>();
   const sites = new Map<string, ImpactSite>();
-  let traversal = collectReviewImpact(index, seeds, maxDepth, maxEntities, undefined, evidenceFiles, sites);
+  let traversal = collectReviewImpact(index, seeds, maxDepth, maxEntities, undefined, evidenceFiles, sites, relations);
   const initialBounds = {maxDepth, maxEntities, depthStops: traversal.bounds.depth, entityStops: traversal.bounds.entities,
     omittedSeeds: traversal.bounds.omittedSeeds};
   const expanded = requestedDepth === undefined && requestedEntities === undefined &&
@@ -602,7 +606,8 @@ function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[],
     maxEntities = 1000;
     evidenceFiles.clear();
     sites.clear();
-    traversal = collectReviewImpact(index, seeds, maxDepth, maxEntities, undefined, evidenceFiles, sites);
+    relations?.clear();
+    traversal = collectReviewImpact(index, seeds, maxDepth, maxEntities, undefined, evidenceFiles, sites, relations);
   }
   const admittedSeeds = seeds.slice(0, maxEntities);
   const files = new Map<string, ImpactFile>();
@@ -633,6 +638,7 @@ function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[],
       else file(path);
       traversal.memberScopedFiles.add(path);
       recordImpactSites(edge, [], index.scope.profiles, sites);
+      relations?.set(edge.id, edge);
     }
   }
   const direct = new Map<EntityId, string>();
@@ -702,6 +708,10 @@ function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[],
   rows.sort((a, b) => Number(b.verifyFirst) - Number(a.verifyFirst) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const firstEvidence = new Map<string, ImpactSite>();
   const signatureEvidence = new Map<string, ImpactSite>();
+  const fileSites = new Map<string, { count: number; sites: ImpactSite[] }>();
+  const contextPaths = context && new Set(context.files ??
+    [...new Set([context.targetPath, ...rows.map(row => row.path)].filter(Boolean))].slice(0, MAX_CONTEXT_FILES));
+  const contextSites = new Map<string, ContextSite[]>();
   const locations = { directConfirmed: 0, directPossible: 0, indirectConfirmed: 0, indirectPossible: 0 };
   const rank = (item: ImpactSite) => Number(item.direct) * 4 + Number(item.confirmed) * 2 +
     Number(item.relation !== "imports");
@@ -710,6 +720,12 @@ function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[],
     (signatureRelation(site.relation) ? 8 : 0) +
     Number(site.direct) * 4 + Number(site.confirmed) * 2 + Number(site.relation === "calls");
   for (const site of sites.values()) {
+    if (contextPaths?.has(site.path)) {
+      const { path, line, column, endLine, relation, edge } = site;
+      const list = contextSites.get(path);
+      if (list) list.push({ path, line, column, endLine, relation, edge });
+      else contextSites.set(path, [{ path, line, column, endLine, relation, edge }]);
+    }
     locations[site.direct
       ? site.confirmed ? "directConfirmed" : "directPossible"
       : site.confirmed ? "indirectConfirmed" : "indirectPossible"]++;
@@ -717,6 +733,20 @@ function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[],
     if (!previous || rank(site) > rank(previous)) firstEvidence.set(site.path, site);
     const signatureSite = signatureEvidence.get(site.path);
     if (!signatureSite || signatureRank(site) > signatureRank(signatureSite)) signatureEvidence.set(site.path, site);
+    let file = fileSites.get(site.path);
+    if (!file) {
+      file = { count: 0, sites: [] };
+      fileSites.set(site.path, file);
+    }
+    file.count++;
+    const sameLine = file.sites.findIndex(item => item.line === site.line);
+    if (sameLine >= 0 && rank(file.sites[sameLine]!) >= rank(site)) continue;
+    if (sameLine >= 0) file.sites.splice(sameLine, 1);
+    if (file.sites.length < 3 || rank(site) > rank(file.sites[2]!)) {
+      file.sites.push(site);
+      file.sites.sort((a, b) => rank(b) - rank(a) || a.line - b.line);
+      file.sites.length = Math.min(file.sites.length, 3);
+    }
   }
   const examined = new Set([...admittedSeeds.map(seed => seed.id), ...includedConsumers, ...traversal.tests.map(item => item.test.id)]);
   const boundaryCounts = { dynamic: 0, external: 0 };
@@ -738,20 +768,22 @@ function materializeFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[],
   }
   const examinedScope = { entities: examined.size, frontierNeighbors: traversal.distinctFrontierNeighbors,
     inputGaps: traversal.inputGaps.length + traversal.additionalInputGaps, outgoingBoundaries: boundaryCounts, examples };
-  return { rows, totalTests, locations, firstEvidence, signatureEvidence, examinedScope, traversal, traversalTruncated, verificationStrategy, expanded,
+  return { rows, totalTests, locations, firstEvidence, signatureEvidence, fileSites, contextSites, examinedScope, traversal, traversalTruncated, verificationStrategy, expanded,
     initialBounds, maxDepth, maxEntities };
 }
 
 const fileImpactCache = new WeakMap<AtlasIndex["graph"], Map<string, ReturnType<typeof materializeFileImpact>>>();
 
-function getFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[], maxDepth?: number, maxEntities?: number) {
-  if (index.scope.overlayFreshness !== "fresh") return materializeFileImpact(index, seeds, maxDepth, maxEntities);
+function getFileImpact(index: AtlasIndex, seeds: readonly GraphEntity[], maxDepth?: number, maxEntities?: number,
+  context?: ContextScope) {
+  if (index.scope.overlayFreshness !== "fresh")
+    return materializeFileImpact(index, seeds, maxDepth, maxEntities, undefined, context);
   let cache = fileImpactCache.get(index.graph);
   if (!cache) { cache = new Map(); fileImpactCache.set(index.graph, cache); }
-  const key = JSON.stringify([seeds.map(seed => seed.id), maxDepth, maxEntities, index.completeness.state]);
+  const key = JSON.stringify([seeds.map(seed => seed.id), maxDepth, maxEntities, index.completeness.state, context]);
   const existing = cache.get(key);
   if (existing) return existing;
-  const result = materializeFileImpact(index, seeds, maxDepth, maxEntities);
+  const result = materializeFileImpact(index, seeds, maxDepth, maxEntities, undefined, context);
   if (cache.size === 8) cache.delete(cache.keys().next().value!);
   cache.set(key, result);
   return result;
@@ -894,16 +926,16 @@ function implementedSignatures(index: AtlasIndex, method: GraphEntity) {
   };
 }
 
-export function diagnoseFiles(index: AtlasIndex, input: string, requestedDepth?: number, requestedEntities?: number,
-  cursor?: string, changed = false, inspect?: SiteInspectionMode, inspectFiles?: readonly string[], inspectSiteOffset?: number) {
+function fileImpactPage(index: AtlasIndex, input: string, requestedDepth?: number, requestedEntities?: number,
+  cursor?: string, changed = false) {
   const { candidates, entity, selection } = selectDiagnosticEntity(index, input);
   if (!entity) {
     if (cursor) throw new RangeError("A cursor requires a resolved seed.");
-    return { selection, candidates, impact: null };
+    return { selection, candidates, result: undefined };
   }
   const { seeds, changes } = impactSeeds(index, entity, changed);
-  const { rows, totalTests, traversal, traversalTruncated, verificationStrategy, expanded, initialBounds, maxDepth, maxEntities } =
-    getFileImpact(index, seeds, requestedDepth, requestedEntities);
+  const result = getFileImpact(index, seeds, requestedDepth, requestedEntities);
+  const { rows, maxDepth, maxEntities } = result;
   const pageSize = 96;
   const pageKey = stableId("files", JSON.stringify([index.graph.snapshotId, entity.id, seeds.map(seed => seed.id),
     maxDepth, maxEntities, changed, index.sourceLinkProjection]));
@@ -912,6 +944,48 @@ export function diagnoseFiles(index: AtlasIndex, input: string, requestedDepth?:
     throw new RangeError("Invalid file cursor for this generation, seed or traversal bounds.");
   const offset = Number(match?.[2] ?? 0);
   if (offset && offset >= rows.length) throw new RangeError("Cursor exceeds the last file.");
+  const page = { offset, size: pageSize, totalFiles: rows.length, verificationFiles: rows.filter(row => row.verifyFirst).length,
+    nextCursor: offset + pageSize < rows.length ? pageKey + "." + (offset + pageSize) : null };
+  return { selection, candidates, result, entity, seeds, changes, page, pageRows: rows.slice(offset, offset + pageSize) };
+}
+
+export function compactFileInventory(index: AtlasIndex, input: string, requestedDepth?: number, requestedEntities?: number,
+  cursor?: string, changed = false) {
+  const { selection, candidates, result, entity, page, pageRows, changes } =
+    fileImpactPage(index, input, requestedDepth, requestedEntities, cursor, changed);
+  if (!result) return { format: "compact" as const, selection, candidates, impact: null };
+  const { traversal, traversalTruncated, verificationStrategy, totalTests, fileSites } = result;
+  return { format: "compact" as const, selection, candidates, impact: {
+    generation: traversal.generation, freshness: traversal.freshness,
+    completeness: traversalTruncated || changes?.baselineReviewNeeded ? "incomplete" as const : traversal.completeness,
+    traversalTruncated, verificationStrategy, totalTests, page,
+    ...(changes ? { changes } : {}),
+    coverage: {
+      reasons: [...new Set(index.completeness.blockingReasons.map(reason => reason.code))],
+      gapsInScope: traversal.inputGaps.length + traversal.additionalInputGaps,
+      ...(changes?.baselineReviewNeeded ? { baselineReviewNeeded: true as const } : {}),
+      ...(entity.kind === "database_object" && entity.attributes.objectKind === "function" ?
+        { detailedSqlSourceLeads: true as const } : {}),
+      ...(traversalTruncated ? { depthStops: traversal.bounds.depth,
+        entityStops: traversal.bounds.entities, omittedSeeds: traversal.bounds.omittedSeeds } : {})
+    },
+    files: pageRows.map(row => ({ path: row.path, indexedReadSites: fileSites.get(row.path)?.count ?? 0,
+      ...(row.isTest ? { isTest: true as const } : {}),
+      ...(row.verifyFirst ? { verifyFirst: true as const } : {}),
+      ...(row.httpContractTest ? { httpContractTest: true as const } : {}),
+      ...(row.onlyViaAggregateSchema ? { onlyViaAggregateSchema: true as const } : {}),
+      ...(row.directRelations.length ? { directRelations: row.directRelations } : {})
+    }))
+  }};
+}
+
+export function diagnoseFiles(index: AtlasIndex, input: string, requestedDepth?: number, requestedEntities?: number,
+  cursor?: string, changed = false, inspect?: SiteInspectionMode, inspectFiles?: readonly string[], inspectSiteOffset?: number) {
+  const { selection, candidates, result, entity, seeds, changes, page, pageRows } =
+    fileImpactPage(index, input, requestedDepth, requestedEntities, cursor, changed);
+  if (!result) return { selection, candidates, impact: null };
+  const { rows, totalTests, traversal, traversalTruncated, verificationStrategy, expanded, initialBounds, maxDepth, maxEntities,
+    fileSites } = result;
   const mentions = routineSourceMentions(index, entity);
   const filePaths = new Set(rows.map(row => row.path));
   const sourceVerification = mentions && { ...mentions,
@@ -934,7 +1008,7 @@ export function diagnoseFiles(index: AtlasIndex, input: string, requestedDepth?:
         ? { workflow: { kind: "diagnose" as const, cursor: traversal.page.nextCursor }, maxDepth, maxNodes: maxEntities } : null },
     sourceVerification,
     ...(inspect === undefined ? {} : {
-      siteAnalysis: inspectSelectedSites(index,seeds,rows.slice(offset,offset+pageSize),inspect,inspectFiles,inspectSiteOffset)
+      siteAnalysis: inspectSelectedSites(index,seeds,pageRows,inspect,inspectFiles,inspectSiteOffset)
     }),
     totalConsumers: traversal.page.totalConsumers, totalTests, totalFrontier: traversal.page.totalFrontier,
     inputGaps: traversal.inputGaps, additionalInputGaps: traversal.additionalInputGaps,
@@ -942,9 +1016,8 @@ export function diagnoseFiles(index: AtlasIndex, input: string, requestedDepth?:
       omittedSeeds: traversal.bounds.omittedSeeds },
     gaps: traversal.gaps.filter(gap => gap !== "display_limit_reached").map(gap =>
       gap === "no_indexed_test_path" && traversalTruncated && !totalTests ? "no_test_in_examined_scope" : gap),
-    page: { offset, size: pageSize, totalFiles: rows.length, verificationFiles: rows.filter(row => row.verifyFirst).length,
-      nextCursor: offset + pageSize < rows.length ? pageKey + "." + (offset + pageSize) : null },
-    files: rows.slice(offset, offset + pageSize),
+    page,
+    files: pageRows.map(row => ({ ...row, ...fileReadSites(fileSites.get(row.path)) })),
   }};
 }
 
@@ -966,31 +1039,251 @@ function impactWitness(index: AtlasIndex, site: ImpactSite) {
     })) };
 }
 
+function readingRange(line: number, last = line) {
+  return { startLine: Math.max(1, line - 2), endLine: Math.max(line, Math.min(last, line + 5)) };
+}
+
+function fileReadSites(file?: { count: number; sites: readonly ImpactSite[] }) {
+  return {
+    indexedReadSites: file?.count ?? 0,
+    readSites: file?.sites.map(site => ({
+      line: site.line, range: readingRange(site.line, site.endLine), reason: site.relation
+    })) ?? []
+  };
+}
+
+export function verifiedContextPlan(index: AtlasIndex, locator: string, requestedFiles: readonly string[] | undefined,
+  retained: ReadonlySet<string>, includeSources = false, cursor?: string) {
+  const { entity, selection } = comparisonTarget(index, locator);
+  if (!entity) throw new RangeError(selection === "choose_candidate" ? "Select one exact indexed entity." :
+    "The context locator is not in this generation.");
+  const target = describe(index, entity);
+  const requested = requestedFiles && [...new Set(requestedFiles.map(file => {
+    const path = normalizeWorkspaceRelativePath(file);
+    if (!path) throw new RangeError("Context files must be exact workspace-relative paths.");
+    return path;
+  }))];
+  if (requested && requested.length > MAX_CONTEXT_FILES) throw new RangeError("Too many files in a context request.");
+  const result = getFileImpact(index, impactSeeds(index, entity).seeds, undefined, undefined,
+    { targetPath: target.path, files: requested });
+  const paths = new Set([...(target.path ? [target.path] : []), ...result.rows.map(row => row.path)]);
+  const selected = requested ?? [...paths].slice(0, MAX_CONTEXT_FILES);
+  const outsideScope = selected.filter(path => !paths.has(path));
+  const entities = getGraphEntityQueryIndex(index.graph).entityById;
+  const location = locationOf(index, entity);
+  const anchors = selected.flatMap(path => {
+    if (!paths.has(path)) return [];
+    const items: ContextAnchor[] = [];
+    if (path === target.path && location?.path === path) {
+      const { startLine: first, endLine: last } = readingRange(location.startLine, location.endLine);
+      items.push({ path, first, last, line: location.startLine, column: location.startColumn,
+        fact: { relation: "declares", from: entity, confidence: "confirmed", evidenceKey: entity.kind } });
+    }
+    const sites = [...(result.contextSites.get(path) ?? [])].sort((a,b) => a.line-b.line || a.column-b.column);
+    for (const site of sites) {
+      const from = entities.get(site.edge.source);
+      const to = entities.get(site.edge.target);
+      if (!from || !to) continue;
+      const active = site.edge.evidence.filter(item => !item.stale && index.scope.profiles.includes(item.profile) &&
+        item.location?.path === path && item.location.startLine === site.line && item.location.startColumn === site.column);
+      const best = active.find(item => item.confidence === "confirmed") ?? active[0];
+      if (!best) continue;
+      const { startLine: first, endLine: last } = readingRange(site.line, site.endLine);
+      const evidence = [...new Set(active.map(item => JSON.stringify([item.profile, item.extractorId, item.extractorVersion,
+        item.confidence, item.provenance, item.kind])))].sort();
+      items.push({ path, first, last, line: site.line, column: site.column,
+        fact: { relation: site.relation, from, to, confidence: best.confidence,
+          evidenceKey: JSON.stringify([site.column, site.edge.condition ?? null, evidence]) } });
+    }
+    return items;
+  });
+  const available = new Set(anchors.map(anchor => anchor.path));
+  const key = stableId("context-page", JSON.stringify([index.graph.snapshotId, entity.id, selected]));
+  const match = cursor === undefined ? undefined : /^(context-page:[0-9a-f]{24})\.(\d{1,9})$/u.exec(cursor);
+  const offset = Number(match?.[2] ?? 0);
+  if (cursor !== undefined && (!match || match[1] !== key || !offset ||
+      offset % MAX_CONTEXT_RECEIPTS || offset >= anchors.length)) {
+    throw new RangeError("Invalid context cursor for this locator, generation or file selection.");
+  }
+  const last = offset + MAX_CONTEXT_RECEIPTS;
+  const page = projectVerifiedContext(index, anchors.slice(offset, last), retained, includeSources);
+  const pageProof = page.receipts.length ? stableId("context-page-proof",
+    JSON.stringify([key, offset, page.receipts])) : undefined;
+  return {
+    receipts: page.receipts, pageProof,
+    report: {
+      generation: index.graph.snapshotId, locator, target, files: selected,
+      totalFiles: paths.size, unselectedFiles: paths.size - selected.length + outsideScope.length,
+      outsideScope, filesWithoutSites: selected.filter(path => paths.has(path) && !available.has(path)),
+      totalSites: anchors.length, nextCursor: last < anchors.length ? key + "." + last : null,
+      completeness: result.traversalTruncated ? "incomplete" as const : result.traversal.completeness,
+      items: page.items
+    }
+  };
+}
+
 function sourceExcerpt(index: AtlasIndex, site: ImpactSite) {
-  if (index.scope.overlayFreshness !== "fresh" || !/\.(?:[cm]?[jt]sx?|sql|pgsql|psql|kt|java|py|rs|go)$/iu.test(site.path)) return;
+  if (index.scope.overlayFreshness !== "fresh") return { excerptState: "stale" as const };
+  if (!/\.(?:[cm]?[jt]sx?|sql|pgsql|psql|kt|java|py|rs|go)$/iu.test(site.path))
+    return { excerptState: "unavailable" as const };
   const input = index.workspace.inputs.find(item => item.path === site.path && item.state === "present");
-  if (!input) return;
+  if (!input) return { excerptState: "unavailable" as const };
   const source = readBoundedTypeScriptSource(input, index.workspace.identity.root, 2 * 1024 * 1024);
-  if ("text" in source) return source.text.split(/\r\n|[\r\n]/u, site.line)[site.line - 1]?.trim().slice(0, 200);
+  if (!("text" in source)) return { excerptState: source.code === "content_changed" ? "stale" as const : "unavailable" as const };
+  const excerpt = source.text.split(/\r\n|[\r\n]/u, site.line)[site.line - 1]?.trim().slice(0, 200);
+  return excerpt === undefined ? { excerptState: "unavailable" as const } : { excerpt, excerptState: "verified" as const };
+}
+
+function selectedImpactChecks(
+  target: ReturnType<typeof describe>, result: ReturnType<typeof getFileImpact>, complete: boolean,
+  baselineNeeded: boolean, sqlRoutine: boolean
+) {
+  const { traversal, examinedScope } = result;
+  const checks = traversal.inputGaps.slice(0, 2).map(gap => ({
+    kind: "inspect_input" as const, path: gap.path, reason: gap.reason.slice(0, 160)
+  }));
+  const boundaries = [traversal.examplesByLimit.depth, traversal.examplesByLimit.entities]
+    .filter(boundary => boundary !== undefined).map(boundary => ({
+      kind: "follow_frontier" as const, locator: boundary.next, path: boundary.location?.path || boundary.neighbor.path,
+      line: boundary.location?.startLine ?? boundary.neighbor.line, reason: boundary.reason
+    }));
+  const dynamic = examinedScope.examples.find(example => example.kind === "dynamic");
+  const omittedSeeds = traversal.bounds.omittedSeeds;
+  return [
+    ...(baselineNeeded ? [{ kind: "compare_baseline" as const, path: target.path, line: target.line }] : []),
+    ...checks,
+    ...boundaries,
+    ...(omittedSeeds ? [{ kind: "expand_seed_budget" as const, path: target.path, omittedSeeds }] : []),
+    ...(dynamic ? [{ kind: "verify_runtime_binding" as const, path: dynamic.path, line: dynamic.line,
+      reason: dynamic.needs }] : []),
+    ...(sqlRoutine && !complete ? [{ kind: "inspect_sql_source_leads" as const, path: target.path, line: target.line }] : []),
+    ...(!complete && !checks.length && !boundaries.length && !omittedSeeds && !dynamic && !sqlRoutine ? [{
+      kind: "check_source_references" as const, path: target.path, line: target.line, symbol: target.name,
+      reason: "No blocking site was located in the examined scope; cross-check references and tests in source."
+    }] : [])
+  ].slice(0, 4);
+}
+
+function comparisonImpact(index: AtlasIndex, entity: GraphEntity | undefined, depth?: number, limit?: number) {
+  const edges = new Map<string, DependencyEdge>();
+  const result = entity && materializeFileImpact(index, impactSeeds(index, entity).seeds, depth, limit, edges);
+  return { edges, rows: new Map(result?.rows.map(row => [row.path, row])),
+    result, truncated: result?.traversalTruncated ?? false };
+}
+
+function comparisonTarget(index: AtlasIndex, locator: string) {
+  try {
+    const entity = resolveEntityReference(index, locator);
+    return { entity, selection: "resolved" as const };
+  } catch (error) {
+    if (error instanceof AmbiguousEntityReference) return { selection: "choose_candidate" as const };
+    if (!(error instanceof EntityNotFoundError)) throw new RangeError("Baseline comparison requires an exact Atlas locator.");
+    return { selection: "no_match" as const };
+  }
+}
+
+function compareSelectedImpact(
+  before: AtlasIndex, after: AtlasIndex, locator: string, beforeHashes: ReadonlyMap<string, string>,
+  afterHashes: ReadonlyMap<string, string>, depth?: number, limit?: number, cursor?: string
+) {
+  const previous = comparisonTarget(before, locator);
+  const current = comparisonTarget(after, locator);
+  const selection = { before: previous.selection, after: current.selection };
+  if ((!previous.entity && !current.entity) || previous.selection === "choose_candidate" ||
+      current.selection === "choose_candidate") {
+    if (cursor) throw new RangeError("A verification cursor requires a comparable selection.");
+    return { currentImpact: undefined, delta: { state: "unavailable" as const, selection } };
+  }
+  const a = comparisonImpact(before, previous.entity, depth, limit);
+  const b = before === after ? a : comparisonImpact(after, current.entity, depth, limit);
+  const relations = compareImpactRelations(before, a.edges.values(), after, b.edges.values());
+  const paths = new Set([...a.rows.keys(), ...b.rows.keys(), ...relations.reviewPaths]);
+  // The declaration may be absent from the impact inventory, which contains its consumers.
+  const previousTarget = previous.entity && describe(before, previous.entity);
+  const currentTarget = current.entity && describe(after, current.entity);
+  for (const entity of [previousTarget, currentTarget]) {
+    if (entity?.path) paths.add(entity.path);
+  }
+  const verifyAgain = [...paths].sort().flatMap(path => {
+    const sourceChange = impactFileChange(beforeHashes, afterHashes, path);
+    const membership = a.rows.has(path) === b.rows.has(path) ? "same" : b.rows.has(path) ? "entered" : "left";
+    if ((sourceChange === "unchanged" || sourceChange === "unavailable") &&
+        membership === "same" && !relations.reviewPaths.has(path)) return [];
+    const readFrom = afterHashes.has(path) ? "current" as const : beforeHashes.has(path) ? "baseline_graph" as const : null;
+    const previousSite = a.result?.firstEvidence.get(path);
+    const site = readFrom === "baseline_graph" ? previousSite : b.result?.firstEvidence.get(path);
+    return [{ path, sourceChange, membership, readFrom, test: b.rows.get(path)?.isTest ?? a.rows.get(path)?.isTest ?? false,
+      range: site ? readingRange(site.line, site.endLine) : null,
+      ...(membership === "left" && previousSite && readFrom === "current" ?
+        { baselineRange: readingRange(previousSite.line, previousSite.endLine) } : {}),
+      reason: site?.relation ?? (relations.reviewPaths.has(path) ? "relationship_changed" : "source_changed") }];
+  });
+  const pageSize = 12;
+  const key = stableId("verify", JSON.stringify([before.graph.snapshotId, after.graph.snapshotId, locator, depth, limit]));
+  const match = cursor === undefined ? undefined : /^(verify:[0-9a-f]{24})\.(\d{1,9})$/u.exec(cursor);
+  const offset = Number(match?.[2] ?? 0);
+  if (cursor !== undefined && (!match || match[1] !== key || offset === 0 || offset % pageSize || offset >= verifyAgain.length))
+    throw new RangeError("Invalid verification cursor for this locator, generation pair or traversal bounds.");
+  return { currentImpact: b.result, delta: {
+    state: "compared" as const, selection,
+    targets: { before: previousTarget?.id ?? null, after: currentTarget?.id ?? null },
+    completeness: previous.entity && current.entity && !a.truncated && !b.truncated &&
+      before.completeness.state === "complete" && after.completeness.state === "complete" ? "complete" as const : "incomplete" as const,
+    fileDelta: {
+      added: [...b.rows.keys()].filter(path => !a.rows.has(path)).length,
+      removed: [...a.rows.keys()].filter(path => !b.rows.has(path)).length
+    },
+    relations: { counts: relations.counts, examples: relations.examples },
+    verifyAgain: { total: verifyAgain.length, files: verifyAgain.slice(offset, offset + pageSize),
+      nextCursor: offset + pageSize < verifyAgain.length ? key + "." + (offset + pageSize) : null }
+  }};
 }
 
 export function summarizeImpact(index: AtlasIndex, locators: readonly string[], maxDepth?: number, maxEntities?: number,
   changed = false, options: { intent?: "signature" | undefined; includeExcerpt?: boolean | undefined;
-    plannedFiles?: readonly string[] | undefined } = {}) {
+    plannedFiles?: readonly string[] | undefined; verificationCursor?: string | undefined;
+    testResults?: ChangeTestResults | undefined; incomingHttp?: boolean | undefined } = {},
+  comparison?: { baseline: AtlasIndex; current: AtlasIndex }) {
   if (!locators.length || locators.length > 4) throw new RangeError("Expected one to four impact locators.");
+  if (comparison && changed) throw new RangeError("Compare the same locators and bounds without changed:true.");
+  if (options.verificationCursor !== undefined && (!comparison || locators.length !== 1))
+    throw new RangeError("A verification cursor requires one locator and a baseline generation.");
+  const baselineHashes = comparison && impactInputHashes(comparison.baseline);
+  const currentHashes = comparison && impactInputHashes(comparison.current);
+  const workspaceDelta = baselineHashes && currentHashes &&
+    compareImpactWorkspace(baselineHashes, currentHashes, options.plannedFiles);
+  const planComparison = workspaceDelta ? workspaceDelta.planComparison :
+    options.plannedFiles ? compareWorkspacePlan(index.workspace, options.plannedFiles) : undefined;
+  const reportedTests = bindChangeTestResults(index, options.testResults);
   return {
+    generation: index.graph.snapshotId,
+    revision: index.scope.revision,
     profile: index.scope.profiles,
     overlay: index.scope.overlayId,
-    ...(options.plannedFiles ? { planComparison: compareWorkspacePlan(index.workspace, options.plannedFiles) } : {}),
+    planComparison,
+    ...(workspaceDelta && comparison ? {
+      baselineGeneration: comparison.baseline.graph.snapshotId,
+      baselineRevision: comparison.baseline.scope.revision,
+      baselineOverlay: comparison.baseline.scope.overlayId,
+      workspaceDelta: { changedFiles: workspaceDelta.changedFiles, examples: workspaceDelta.examples }
+    } : {}),
     reports: locators.map(locator => {
       const { selection, candidates, entity } = selectDiagnosticEntity(index, locator);
+      const compared = comparison && baselineHashes && currentHashes &&
+        compareSelectedImpact(comparison.baseline, comparison.current, locator, baselineHashes, currentHashes,
+          maxDepth, maxEntities, options.verificationCursor);
+      const delta = compared?.delta;
       if (!entity) return {
-        locator, selection, candidates: candidates.slice(0, 3),
-        ...(changed ? { coverage: { baselineReviewNeeded: true, reasons: ["NO_CURRENT_DECLARATION"] } } : {})
+        locator, selection, candidates: candidates.slice(0, 3), firstRead: undefined,
+        ...(changed ? { coverage: { baselineReviewNeeded: true, reasons: ["NO_CURRENT_DECLARATION"] } } : {}),
+        nextChecks: [selection === "choose_candidate" ? { kind: "confirm_locator" as const } :
+          { kind: "check_locator_in_source" as const }],
+        ...(delta ? { comparison: delta } : {})
       };
       const { seeds, changes } = impactSeeds(index, entity, changed);
-      const { rows, totalTests, locations, firstEvidence, signatureEvidence, examinedScope, traversal, traversalTruncated } =
+      const result = (index === comparison?.current && compared?.currentImpact) ||
         getFileImpact(index, seeds, maxDepth, maxEntities);
+      const { rows, totalTests, locations, firstEvidence, signatureEvidence, fileSites, examinedScope, traversal, traversalTruncated } = result;
       const evidence = options.intent === "signature" ? signatureEvidence : firstEvidence;
       const priority = (row: typeof rows[number]) => {
         const site = evidence.get(row.path);
@@ -1008,23 +1301,46 @@ export function summarizeImpact(index: AtlasIndex, locators: readonly string[], 
       const test = ordered.find(row => row.isTest);
       if (test && !shortlist.some(row => row.isTest)) shortlist.splice(4, 1, test);
       const boundary = traversal.examplesByLimit.depth ?? traversal.examplesByLimit.entities;
+      const completeness = traversalTruncated || changes?.baselineReviewNeeded ? "incomplete" : traversal.completeness;
+      const target = candidates[0]!;
+      const targetLocation = locationOf(index, entity);
+      const sqlRoutine = entity.kind === "database_object" && entity.attributes.objectKind === "function";
+      const byId = options.incomingHttp ? getGraphEntityQueryIndex(index.graph).entityById : undefined;
+      const incomingHttp = byId && inspectIncomingHttp(index, [
+        ...seeds, ...traversal.consumers.flatMap(consumer => {
+          const route = consumer.kind === "route" && byId.get(consumer.id);
+          return route ? [route] : [];
+        })
+      ]);
       return {
-        locator, selection, target: candidates[0], changes, seeds: seeds.length,
-        completeness: traversalTruncated || changes?.baselineReviewNeeded ? "incomplete" : traversal.completeness,
+        locator, selection, target, changes, seeds: seeds.length, completeness,
+        ...(target.path ? { targetRead: { path: target.path, reason: "declaration",
+          range: target.line === null ? null : readingRange(target.line, targetLocation?.endLine),
+          ...(baselineHashes && currentHashes ? { sourceChange: impactFileChange(baselineHashes, currentHashes, target.path) } : {})
+        } } : {}),
         counts: { files: rows.length, tests: totalTests,
           directConsumers: traversal.directConsumers, indirectConsumers: traversal.indirectConsumers,
           verificationFiles: rows.filter(row => row.verifyFirst).length, locations },
         firstRead: shortlist.map(row => {
           const site = evidence.get(row.path);
+          const preview: { excerpt?: string; excerptState?: "verified" | "stale" | "unavailable" } =
+            site && options.includeExcerpt ? sourceExcerpt(index, site) : {};
           return { path: row.path, test: row.isTest,
             reason: site?.relation ?? (row.isTest ? "indexed_test" : "indexed_dependency"),
-            line: site?.line ?? null, evidence: site?.confirmed ? "confirmed" :
+            line: site?.line ?? null, range: site ? readingRange(site.line, site.endLine) : null,
+            ...fileReadSites(fileSites.get(row.path)),
+            ...(baselineHashes && currentHashes ? { sourceChange: impactFileChange(baselineHashes, currentHashes, row.path) } : {}),
+            evidence: site?.confirmed ? "confirmed" :
               site?.edge.evidence.some(e => e.confidence === "observed") ? "observed" : "possible",
             ...(site ? { witness: impactWitness(index, site) } : {}),
-            ...(site && options.includeExcerpt ? { excerpt: sourceExcerpt(index, site) } : {}) };
+            ...preview };
         }),
+        nextChecks: selectedImpactChecks(target, result, completeness === "complete", !!changes?.baselineReviewNeeded, sqlRoutine),
+        ...(delta ? { comparison: delta } : {}),
+        ...(comparison || reportedTests ? { testVerification: changeTestVerification(rows, reportedTests) } : {}),
         coverage: {
           examinedScope,
+          ...(incomingHttp ? { incomingHttp } : {}),
           observedCalls: observedCalls(index,seeds),
           typeMember: typeMemberCoverage(index, entity),
           implementedSignatures: implementedSignatures(index, entity),
@@ -1035,7 +1351,7 @@ export function summarizeImpact(index: AtlasIndex, locators: readonly string[], 
           limits: traversalTruncated ? { depthStops: traversal.bounds.depth, entityStops: traversal.bounds.entities,
             omittedSeeds: traversal.bounds.omittedSeeds, next: boundary?.next, relation: boundary?.relation } : undefined,
           baselineReviewNeeded: changes?.baselineReviewNeeded,
-          sourceLeadsInFiles: entity.kind === "database_object" && entity.attributes.objectKind === "function"
+          sourceLeadsInFiles: sqlRoutine
         },
         followUp: { paths: [locator],
           workflow: { kind: "files" as const, atGeneration: index.graph.snapshotId, ...(changed ? { changed } : {}) },

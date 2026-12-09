@@ -24,6 +24,12 @@ export interface GenerationLookup {
   readonly analysisContextId?: string;
 }
 
+export type GenerationStatus = Pick<AtlasIndex, "scope" | "completeness" | "workspace" | "statistics" |
+  "calibrationSummary" | "relationDiagnostics" | "relationDiagnosticAvailability"> & {
+  readonly snapshotId: SnapshotId;
+  readonly catalogGraphCurrent: boolean;
+};
+
 export interface PageRequest {
   readonly limit: number;
   readonly cursor?: string;
@@ -74,6 +80,8 @@ export interface GenerationStore extends ExtractorCachePort {
   ): SnapshotId;
   publicationPerformance(): readonly IndexPerformancePhase[];
   readGeneration(snapshotId: SnapshotId): AtlasIndex | undefined;
+  readGenerationStatus(snapshotId: SnapshotId): GenerationStatus | undefined;
+  countGenerationEvidence(snapshotId: SnapshotId): number;
   readCurrentGeneration(lookup: GenerationLookup): AtlasIndex | undefined;
   readLatestCurrentSnapshotId(
     lookup: GenerationLookup

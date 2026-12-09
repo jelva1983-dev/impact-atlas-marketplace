@@ -87,6 +87,13 @@ export function isCompatibleBuiltInGeneration(
   index: AtlasIndex,
   relationDiagnosticMode: RelationDiagnosticMode
 ): boolean {
+  return currentDatabaseCatalogGraph(index.graph) && isCompatibleBuiltInMetadata(index, relationDiagnosticMode);
+}
+
+export function isCompatibleBuiltInMetadata(
+  index: Pick<AtlasIndex, "scope" | "workspace" | "relationDiagnostics" | "relationDiagnosticAvailability">,
+  relationDiagnosticMode: RelationDiagnosticMode
+): boolean {
   const typescript = index.scope.extractors.find((item) =>
     item.extractorId === TYPESCRIPT_EXTRACTOR_ID
   );
@@ -94,7 +101,6 @@ export function isCompatibleBuiltInGeneration(
     index.workspace.identity.root, process.env.IMPACT_ATLAS_POSTGRES_BASELINE_JSON
   );
   return index.scope.postgresBaselineId === historicalPostgresBaselineId(baseline) &&
-    currentDatabaseCatalogGraph(index.graph) &&
     isCurrentTypeScriptExtractionCoverage(
       typescript,
       index.workspace.corpusAdmission

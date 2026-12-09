@@ -79,6 +79,17 @@ jobs:
       - name: Verify packaged five-tool MCP contract
         run: npm run verify:mcp
 
+      - name: Set up Python for release verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify Marketplace matches the built release
+        run: python scripts/prepare-public-release.py
+
+      - name: Verify Marketplace installation
+        run: npm run verify:mcp -- plugins/impact-atlas
+
       - name: Verify tracked-source integrity
         run: |
           git diff --check

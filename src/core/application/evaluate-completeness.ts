@@ -113,7 +113,7 @@ export function evaluateCompleteness(
   if (scope.truncated) {
     blockingReasons.push({
       code: "TRUNCATED",
-      message: "The result was truncated before traversal completed."
+      message: "Input analysis or this query reached a configured limit. Check the query's traversal bounds to distinguish them."
     });
   }
 

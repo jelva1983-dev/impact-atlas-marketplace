@@ -5,6 +5,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs
 import { inputCoverage } from "../core/application/input-coverage.js";
 import { withTestTraces } from "../core/application/test-observations.js";
 import { diagnoseFiles, diagnoseLocators, summarizeImpact } from "../core/application/change-workflow.js";
+import { readImpactBaseline } from "../core/application/change-impact-comparison.js";
 import { reviewCommits } from "../adapters/review/commit-review.js";
 import { releaseReadiness } from "../core/application/release-readiness.js";
 import {
@@ -55,6 +56,7 @@ interface CliArguments {
   readonly signature: boolean;
   readonly excerpt: boolean;
   readonly plannedFiles: string[];
+  readonly baselineGeneration?: string;
   readonly changed: boolean;
   readonly traceSteps: boolean;
   readonly requirements?: string[];
@@ -101,6 +103,7 @@ function parseArguments(argv: readonly string[]): CliArguments {
   let signature = false;
   let excerpt = false;
   const plannedFiles: string[] = [];
+  let baselineGeneration: string | undefined;
   let changed = false;
   let traceSteps = false;
   let maxPaths = 100;
@@ -146,6 +149,8 @@ function parseArguments(argv: readonly string[]): CliArguments {
     } else if (argument === "--planned-file" && command === "diagnose") {
       if (plannedFiles.length >= 1000) throw new Error("At most 1000 planned files are supported.");
       plannedFiles.push(valueAfter(argv, index++, argument));
+    } else if (argument === "--baseline-generation" && command === "diagnose") {
+      baselineGeneration = valueAfter(argv, index++, argument);
     } else if (argument === "--changed" && command === "diagnose") {
       changed = true;
     } else if (argument === "--cursor" && command === "diagnose") {
@@ -190,6 +195,7 @@ function parseArguments(argv: readonly string[]): CliArguments {
   return {
     command,
     files, summary, changed, traceSteps, signature, excerpt, plannedFiles,
+    ...(baselineGeneration === undefined ? {} : { baselineGeneration }),
     inspectFiles,
     ...(siteInspection === undefined ? {} : {siteInspection}),
     ...(inspectSiteOffset === undefined ? {} : {inspectSiteOffset}),
@@ -224,7 +230,7 @@ Usage:
   atlas status [--root <dir>] [--profiles <profile,...>]
   atlas calibration [--root <dir>] [--profiles <single-profile>]
   atlas impact <path-or-entity> [...] [--direction forward|reverse] [--max-depth <n>] [--max-nodes <n>] [--max-paths <n>] [--max-results <n>]
-  atlas diagnose "<symbol, route URL, file:line, stack trace or description>" [up to 3 more locators] [--max-depth <n>] [--max-nodes <n>] [--direction forward|reverse] [--trace-steps] [--summary|--files] [--changed] [--cursor <cursor>] [--root <dir>]
+  atlas diagnose "<symbol, route URL, file:line, stack trace or description>" [up to 3 more locators] [--max-depth <n>] [--max-nodes <n>] [--direction forward|reverse] [--trace-steps] [--summary|--files] [--changed|--baseline-generation <id>] [--cursor <cursor>] [--root <dir>]
     Summary options: [--signature] [--excerpt] [--planned-file <relative-path> ...]
   atlas review <base-commit-id> <head-commit-id> [--root <dir>]
   atlas release <environment> <deployment> <signed-evidence.json> [ordered-stage ...] [--root <dir>]
@@ -569,18 +575,23 @@ async function main(): Promise<void> {
       if ((args.siteInspection && !args.files) ||
         ((args.inspectFiles.length || args.inspectSiteOffset !== undefined) && !args.siteInspection))
         throw new Error("Inspection requires --files --inspect sites or --files --inspect deep.");
-      if ((args.signature || args.excerpt || args.plannedFiles.length) && !args.summary)
-        throw new Error("--signature, --excerpt and --planned-file require --summary.");
+      if ((args.signature || args.excerpt || args.plannedFiles.length || args.baselineGeneration !== undefined) && !args.summary)
+        throw new Error("--signature, --excerpt, --planned-file and --baseline-generation require --summary.");
       if (args.changed && !args.files && !args.summary) throw new Error("--changed requires --files or --summary.");
       if ((args.files || args.summary) && (args.traceSteps || args.direction === "forward")) throw new Error("File impact requires reverse impact.");
       if (args.files && args.positional.length !== 1) throw new Error("--files requires one locator.");
-      if (args.summary && args.cursor) throw new Error("--summary does not accept a cursor.");
+      if (args.summary && args.cursor && args.baselineGeneration === undefined)
+        throw new Error("A summary cursor requires --baseline-generation.");
       const depth = args.explicitTraversalBounds ? args.maxDepth : undefined;
       const limit = args.explicitTraversalBounds ? args.maxNodes : undefined;
+      const baseline = args.baselineGeneration === undefined ? undefined :
+        readImpactBaseline(store, current, args.baselineGeneration,
+          index => isCompatibleBuiltInGeneration(index, relationDiagnosticMode));
       print(args.summary
         ? summarizeImpact(current, args.positional, depth, limit, args.changed, {
           intent: args.signature ? "signature" : undefined, includeExcerpt: args.excerpt,
-          plannedFiles: args.plannedFiles.length ? args.plannedFiles : undefined })
+          plannedFiles: args.plannedFiles.length ? args.plannedFiles : undefined, verificationCursor: args.cursor },
+          baseline === undefined ? undefined : { baseline, current })
         : args.files
           ? diagnoseFiles(current, args.positional[0]!, depth, limit, args.cursor, args.changed,
             args.siteInspection, args.inspectFiles, args.inspectSiteOffset)

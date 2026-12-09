@@ -3,6 +3,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { createAtlasMcpProtocol } from "./atlas-mcp-protocol.js";
+import { atlasRuntimeIdentity } from "./runtime-identity.js";
 import { WorkspaceRootAuthorizer } from "./workspace-root-authorizer.js";
 import type { AtlasMcpService } from "./atlas-mcp-service.js";
 import {
@@ -80,7 +81,7 @@ async function main(): Promise<void> {
     }, authorizer);
     return service;
   }
-  const server = createAtlasMcpProtocol(() => loading ??= loadService());
+  const server = createAtlasMcpProtocol(() => loading ??= loadService(), atlasRuntimeIdentity(import.meta.url));
   const transport = new StdioServerTransport(
     process.stdin,
     process.stdout,

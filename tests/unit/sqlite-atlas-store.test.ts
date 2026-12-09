@@ -225,6 +225,12 @@ describe("SqliteAtlasStore", () => {
     lockAndPublish(store, index);
 
     const persisted = store.readGeneration(index.graph.snapshotId);
+    const status = store.readGenerationStatus(index.graph.snapshotId);
+    expect(status).toMatchObject({ snapshotId: index.graph.snapshotId, catalogGraphCurrent: true,
+      scope: persisted?.scope, statistics: persisted?.statistics });
+    expect(store.countGenerationEvidence(index.graph.snapshotId)).toBe(
+      index.graph.edges.reduce((total, edge) => total + edge.evidence.length, 0)
+    );
     const persistedCoverage = persisted?.scope.extractors.find(
       (extractor) => extractor.extractorId === "typescript-ast"
     );

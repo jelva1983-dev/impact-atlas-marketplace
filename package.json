@@ -1,6 +1,6 @@
 {
   "name": "impact-atlas",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "private": true,
   "description": "Evidence-backed project dependency and change-impact engine for developers and AI agents.",

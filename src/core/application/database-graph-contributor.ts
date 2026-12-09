@@ -29,17 +29,16 @@ export const DATABASE_CATALOG_GRAPH_SNAPSHOT_KEY =
 const MAX_DATABASE_GRAPH_ATTRIBUTE_BYTES = 64 * 1024;
 
 export function currentDatabaseCatalogGraph(graph: ProjectGraph): boolean {
-  return graph.entities
-    .filter((entity) =>
-      entity.kind === "database_object" &&
-      typeof entity.attributes.catalogId === "string"
-    )
-    .every((entity) =>
-      entity.attributes.databaseCatalogGraphVersion ===
-        DATABASE_CATALOG_GRAPH_VERSION &&
-      entity.attributes.databaseSemanticIdentityVersion ===
-        DATABASE_SEMANTIC_IDENTITY_VERSION
-    );
+  return currentDatabaseCatalogEntities(graph.entities);
+}
+
+export function currentDatabaseCatalogEntities(entities: readonly GraphEntity[]): boolean {
+  return entities.every(entity =>
+    entity.kind !== "database_object" ||
+    typeof entity.attributes.catalogId !== "string" ||
+    (entity.attributes.databaseCatalogGraphVersion === DATABASE_CATALOG_GRAPH_VERSION &&
+      entity.attributes.databaseSemanticIdentityVersion === DATABASE_SEMANTIC_IDENTITY_VERSION)
+  );
 }
 
 export interface DatabaseGraphObject {

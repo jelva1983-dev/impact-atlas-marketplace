@@ -96,7 +96,7 @@ export {
   prepareBuiltInSourceIntent,
   type BuiltInSourceIntentPreparation
 } from "./postgresql/built-in-source-intent.js";
-export { isCompatibleBuiltInGeneration, isReusableBuiltInGeneration } from
+export { isCompatibleBuiltInGeneration, isCompatibleBuiltInMetadata, isReusableBuiltInGeneration } from
   "./built-in-generation-reuse.js";
 export {
   contributeSupabaseApplicationPaths,

@@ -15,7 +15,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -25,6 +25,7 @@ import {
 import { AtlasMcpService, type AtlasMcpServiceOptions } from
   "../../src/adapters/mcp/atlas-mcp-service.js";
 import { atlasToolNames } from "../../src/adapters/mcp/tool-contracts.js";
+import { SqliteAtlasStore } from "../../src/adapters/sqlite/index.js";
 import {
   atlasRefreshOutputSchema
 } from "../../src/adapters/mcp/tool-schemas.js";
@@ -198,7 +199,7 @@ describe("Impact Atlas MCP server", () => {
 
     expect(client.getServerVersion()).toEqual({
       name: "impact-atlas",
-      version: "0.1.0"
+      version: "0.2.0"
     });
     expect(client.getServerCapabilities()?.tools).toBeDefined();
     expect(client.getInstructions()).toBe(atlasMcpInstructions);
@@ -467,6 +468,68 @@ describe("Impact Atlas MCP server", () => {
       };
     }).statistics;
     expect(statistics.reusedFiles).toHaveLength(statistics.indexedFiles);
+  });
+
+  it("reports cold and stale status from verified metadata without hydrating the graph", async () => {
+    const root = fixture();
+    writeFileSync(path.join(root, "package.json"), '{"private":true}');
+    const first = await connect([root]);
+    const empty = structured(await first.client.callTool({ name: "atlas_status", arguments: { root, compact: true } }));
+    expect(empty).toMatchObject({ ok: true, runtime: { instance: expect.any(String), state: "unknown" }, data: {
+      projectCoverage: { workspace: { languages: [{ name: "typescript", files: 2 }],
+        manifestRoots: [{ root: ".", kinds: ["node"] }] }, index: null }
+    } });
+    const published = structured(await first.client.callTool({ name: "atlas_refresh", arguments: { root } }));
+    expect(published).toMatchObject({ ok: true, data: { published: true } });
+    const snapshotId = (published.data as { snapshotId: string }).snapshotId;
+    await first.close();
+    const hydrate = vi.spyOn(SqliteAtlasStore.prototype, "readGeneration");
+    try {
+      const { client } = await connect([root], first.stateHome);
+      const status = async (compact: boolean) => structured(await client.callTool({
+        name: "atlas_status", arguments: { root, compact }
+      }));
+      expect(await status(true)).toMatchObject({ ok: true, data: {
+        snapshotId, generationCompatibility: "compatible", scope: { overlayFreshness: "fresh" },
+        totals: { entities: expect.any(Number), edges: expect.any(Number) },
+        projectCoverage: { index: { generation: snapshotId, freshness: "fresh", profiles: ["node:development"] } }
+      } });
+      expect(await status(false)).toMatchObject({ ok: true, data: {
+        snapshotId, scope: { overlayFreshness: "fresh" }, statistics: expect.any(Object)
+      } });
+      writeFileSync(path.join(root, "src", "entry.ts"), "export const entry = 'changed';\n");
+      const stale = await status(true);
+      expect(stale).toMatchObject({ ok: true, data: {
+        snapshotId, scope: { overlayFreshness: "stale" }, completeness: { state: "incomplete" },
+        projectCoverage: { index: { generation: snapshotId, freshness: "stale" } }
+      } });
+      expect((stale.data as { scope: { staleEvidence: number } }).scope.staleEvidence).toBeGreaterThan(0);
+      expect(hydrate).not.toHaveBeenCalled();
+    } finally {
+      hydrate.mockRestore();
+    }
+  });
+
+  it("discovers a candidate by description and serves a compact file inventory", async () => {
+    const root = fixture();
+    const { client } = await connect([root]);
+    await client.callTool({ name: "atlas_refresh", arguments: { root } });
+    const inventory = (locator: string, compact: boolean) => client.callTool({ name: "atlas_impact", arguments: {
+      root, paths: [locator], workflow: { kind: "files", compact }
+    } }).then(structured);
+    const described = await inventory("Find the dependency function used by the entry point.", true);
+    expect(described).toMatchObject({ ok: true, data: {
+      report: { format: "compact", selection: "choose_candidate", impact: null }
+    } });
+    const candidates = (described.data as { report: { candidates: unknown[] } }).report.candidates;
+    expect(candidates[0]).toMatchObject({ name: "dependency", reason: "identifier_words" });
+    const locator = "src/dependency.ts#dependency";
+    const compact = await inventory(locator, true);
+    const full = await inventory(locator, false);
+    expect(compact).toMatchObject({ ok: true, data: { report: {
+      format: "compact", impact: { files: [{ path: "src/entry.ts", verifyFirst: true, indexedReadSites: expect.any(Number) }] }
+    } } });
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(full).length);
   });
 
   it("reports first-index gaps and keeps test observations scoped, revocable and distinct from static proof", async () => {
@@ -835,6 +898,181 @@ describe("Impact Atlas MCP server", () => {
       });
     }
   });
+
+  it("compares a saved pre-edit generation after reopening the MCP connection", async () => {
+    const root = fixture();
+    const target = "src/dependency.ts#dependency";
+    writeFileSync(path.join(root, "src", "preexisting.ts"), "export const ordered = true;\n");
+    const testNames = ["dependency.test.ts", "dependency-contract.test.ts"];
+    for (const test of testNames) writeFileSync(path.join(root, test),
+      "import { test } from 'node:test';\nimport { dependency } from './src/dependency.js';\ntest('dependency', () => dependency());\n");
+    const initial = await connect([root]);
+    await initial.client.callTool({ name: "atlas_refresh", arguments: { root } });
+    const before = structured(await initial.client.callTool({
+      name: "atlas_impact", arguments: { root, paths: [target], workflow: { kind: "summary" } }
+    }));
+    expect(before).toMatchObject({ ok: true, data: { report: {
+      reports: [{ firstRead: expect.arrayContaining([expect.objectContaining({
+        path: "src/entry.ts", range: { startLine: 1, endLine: 2 }
+      })]) }]
+    } } });
+    const baselineGeneration = (before.data as { snapshotId: string }).snapshotId;
+    await initial.close();
+
+    writeFileSync(path.join(root, "src", "entry.ts"), "export function entry() { return 'standalone'; }\n");
+    writeFileSync(path.join(root, "src", "next.ts"),
+      "import { dependency } from './dependency.js';\nexport const next = dependency();\n");
+    const { client } = await connect([root], initial.stateHome);
+    const refreshed = structured(await client.callTool({ name: "atlas_refresh", arguments: { root } }));
+    const generation = (refreshed.data as { snapshotId: string }).snapshotId;
+    const result = structured(await client.callTool({ name: "atlas_impact", arguments: {
+      root, paths: [target], workflow: { kind: "summary", baselineGeneration, plannedFiles: ["src/entry.ts", "src/next.ts"],
+        testResults: { generation, files: [{ path: testNames[0], outcome: "passed" }] } }
+    } }));
+    expect(result).toMatchObject({ ok: true, runtime: { instance: expect.any(String) },
+      data: { workspace: { root, worktreeId: expect.any(String), overlay: expect.any(String) }, report: {
+      baselineGeneration, planComparison: { changedFiles: 2, outsidePlan: 0 },
+      reports: [{ testVerification: { provenance: "client_reported",
+        counts: { selected: 2, passed: 1, failed: 0, skipped: 0, not_reported: 1 },
+        next: [{ path: testNames[1], outcome: "not_reported" }] },
+        comparison: { state: "compared", fileDelta: { added: 1, removed: 1 },
+        verifyAgain: { files: expect.arrayContaining([
+          expect.objectContaining({ path: "src/entry.ts", membership: "left", sourceChange: "modified" }),
+          expect.objectContaining({ path: "src/next.ts", membership: "entered", sourceChange: "added" })
+        ]) } } }]
+    } } });
+
+    const oldResults = structured(await client.callTool({ name: "atlas_impact", arguments: {
+      root, paths: [target], workflow: { kind: "summary",
+        testResults: { generation: baselineGeneration, files: [{ path: testNames[0], outcome: "passed" }] } }
+    } }));
+    expect(oldResults).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+
+    const unavailable = structured(await client.callTool({ name: "atlas_impact", arguments: {
+      root, paths: [target], workflow: { kind: "summary", baselineGeneration: "snapshot:" + "0".repeat(24) }
+    } }));
+    expect(unavailable).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+  });
+
+  it("reuses acknowledged context after reconnect and invalidates changes to bound source or profile", async () => {
+    const root = fixture();
+    const target = "src/dependency.ts#dependency";
+    const files = ["src/entry.ts"];
+    const initial = await connect([root]);
+    const refresh = (atlas: ConnectedAtlas, profiles?: string[]) =>
+      atlas.client.callTool({ name: "atlas_refresh", arguments: { root, ...(profiles ? { profiles } : {}) } });
+    const plan = async (atlas: ConnectedAtlas, profiles?: string[]) => {
+      const received = structured(await atlas.client.callTool({ name: "atlas_impact", arguments: {
+        root, ...(profiles ? { profiles } : {}), paths: [target], workflow: { kind: "context", files, includeSources: true }
+      } }));
+      expect(received).toMatchObject({ ok: true, data: { report: { storage: "available", files } } });
+      return (received.data as { report: { generation: string; items: {
+        id: string; state: string; proof?: string; source?: string
+      }[] } }).report;
+    };
+    const acknowledge = (atlas: ConnectedAtlas, generation: string, receipts: { id: string; proof: string }[]) =>
+      atlas.client.callTool({ name: "atlas_refresh", arguments: { root,
+        contextCheck: { generation, target, files, receipts }
+      } });
+    await refresh(initial);
+    const first = await plan(initial);
+    expect(first.items.length).toBeGreaterThan(0);
+    const receipts = first.items.map(item => {
+      expect(item).toMatchObject({ state: "read", source: expect.stringContaining("dependency") });
+      expect(item.proof).toBeDefined();
+      return { id: item.id, proof: item.proof! };
+    });
+    expect(structured(await acknowledge(initial, first.generation, [...receipts,
+      { id: receipts[0]!.id, proof: "context-proof:" + "0".repeat(24) }])))
+      .toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect((await plan(initial)).items.every(item => item.state === "read")).toBe(true);
+    const saved = structured(await acknowledge(initial, first.generation, receipts));
+    expect(saved, JSON.stringify(saved.error ?? {}))
+      .toMatchObject({ ok: true, data: { contextCheck: { acknowledged: receipts.length } } });
+    await initial.close();
+
+    const next = await connect([root], initial.stateHome);
+    const warm = await plan(next);
+    expect(warm.items).toHaveLength(receipts.length);
+    expect(warm.items.every(item => item.state === "reuse" && item.source === undefined && item.proof === undefined)).toBe(true);
+
+    writeFileSync(path.join(root, "src", "unrelated.ts"), "export const unrelated = true;\n");
+    await refresh(next);
+    expect((await plan(next)).items.every(item => item.state === "reuse")).toBe(true);
+    await refresh(next, ["node:test"]);
+    expect((await plan(next, ["node:test"])).items.every(item => item.state === "read")).toBe(true);
+
+    writeFileSync(path.join(root, "src", "dependency.ts"), "export function dependency() { return 'edited'; }\n");
+    await refresh(next);
+    expect((await plan(next)).items.every(item => item.state === "read")).toBe(true);
+    expect(structured(await acknowledge(next, first.generation, receipts)))
+      .toMatchObject({ ok: false, error: { code: "STALE_WORKSPACE" } });
+  }, 60_000);
+
+  it("pages every call site and acknowledges compact context without repeating source lines", async () => {
+    const root = fixture();
+    const target = "src/dependency.ts#dependency";
+    const file = "src/entry.ts";
+    const lines = [
+      "import { dependency } from './dependency.js';",
+      "export function entry() {",
+      "  dependency(); dependency();",
+      ...Array.from({ length: 28 }, () => "  dependency();"),
+      "}"
+    ];
+    writeFileSync(path.join(root, ...file.split("/")), lines.join("\n") + "\n");
+    const { client } = await connect([root]);
+    await client.callTool({ name: "atlas_refresh", arguments: { root } });
+    const files = [file, "src/outside.ts"];
+    const request = async (cursor?: string, selection = files) => structured(await client.callTool({
+      name: "atlas_impact", arguments: { root, paths: [target], workflow: {
+        kind: "context", compact: true, files: selection, includeSources: true, ...(cursor ? { cursor } : {})
+      } }
+    }));
+    type Site = { line: number; column: number; reusedRange?: [number, number]; unavailable?: true };
+    type Page = { snapshotId: string; report: { totalSites: number; nextCursor: string | null; pageProof?: string;
+      files: { path: string; facts: { relation: string; sites: Site[] }[];
+        source?: { startLine: number; source: string }[] }[] } };
+    const sites = (page: Page) => page.report.files.flatMap(row =>
+      row.facts.flatMap(fact => fact.sites.map(site => ({ ...site, relation: fact.relation }))));
+    const first = await request();
+    expect(first).toMatchObject({ ok: true, data: { report: {
+      format: "compact", outsideScope: ["src/outside.ts"], totalSites: expect.any(Number)
+    } } });
+    const page1 = first.data as Page;
+    expect(page1.report.nextCursor).toBeTruthy();
+    expect(page1.report.pageProof).toBeTruthy();
+    expect(sites(page1).filter(site => site.line === 3 && site.relation === "calls")).toHaveLength(2);
+    expect(page1.report.files[0]!.facts.length).toBeLessThan(sites(page1).length);
+    expect(page1.report.files[0]?.source?.filter(section =>
+      section.startLine <= 3 && section.startLine + section.source.split("\n").length > 3)).toHaveLength(1);
+    const second = await request(page1.report.nextCursor!);
+    expect(second).toMatchObject({ ok: true, data: { report: { nextCursor: null } } });
+    const page2 = second.data as Page;
+    const all = [...sites(page1), ...sites(page2)];
+    expect(all).toHaveLength(page1.report.totalSites);
+    const calls = all.filter(fact => fact.relation === "calls");
+    expect(calls).toHaveLength(30);
+    expect(new Set(calls.map(fact => fact.line + ":" + fact.column)).size).toBe(30);
+    expect(await request(page1.report.nextCursor!, [file])).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+
+    const acknowledge = (pageProof: string, cursor?: string) => client.callTool({
+      name: "atlas_refresh", arguments: { root, contextCheck: {
+        generation: page1.snapshotId, target, files, pageProof, ...(cursor ? { cursor } : {})
+      } }
+    });
+    expect(structured(await acknowledge(page2.report.pageProof!))).toMatchObject({
+      ok: false, error: { code: "INVALID_ARGUMENT" }
+    });
+    expect(structured(await acknowledge(page1.report.pageProof!))).toMatchObject({
+      ok: true, data: { contextCheck: { acknowledged: sites(page1).length } }
+    });
+    const reused = (await request()).data as Page;
+    expect(sites(reused).every(site => site.reusedRange !== undefined)).toBe(true);
+    expect(reused.report.files[0]?.source).toBeUndefined();
+    const stillUnread = (await request(page1.report.nextCursor!)).data as Page;
+    expect(sites(stillUnread).every(site => site.reusedRange === undefined && !site.unavailable)).toBe(true);
+  }, 60_000);
 
   it("reuses an exact commit review on the same generation", async () => {
     const root = fixture();
