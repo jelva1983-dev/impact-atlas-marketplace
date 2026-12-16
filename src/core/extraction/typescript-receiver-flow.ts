@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { assigned, bindingAt, constInitializer, directCalls, factoryReturns, visitBounded } from "./typescript-callable-values.js";
+import { assigned, bindingAt, constInitializer, directCalls, factoryReturns, localObjectReads, returnedInstanceMethod, visitBounded } from "./typescript-callable-values.js";
 
 type Factory = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration;
 const callable = (node: ts.Node): node is Factory =>
@@ -74,20 +74,44 @@ export function createReceiverFlow() {
     return values;
   }
 
+  const stableClasses = new WeakMap<ts.Symbol, boolean>();
+  function verifiedMethod(checker: ts.TypeChecker, value: ts.NewExpression, key: string) {
+    return returnedInstanceMethod(checker, value, key, (symbol, scope) => {
+      const cls = symbol.valueDeclaration;
+      if (!cls || !ts.isClassDeclaration(cls) || !cls.name || cls.getSourceFile() !== value.getSourceFile() ||
+          cls.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) return false;
+      const cached = stableClasses.get(symbol);
+      if (cached !== undefined) return cached;
+      const safe = visitBounded(scope, node => {
+        if (!ts.isIdentifier(node) || node === cls.name || node.text !== symbol.name ||
+            bindingAt(checker,node) !== symbol) return;
+        const use = node.parent;
+        if ((ts.isNewExpression(use) && use.expression === node) || ts.isTypeReferenceNode(use) ||
+            ts.isTypeQueryNode(use)) return;
+        // An alias, a prototype access, or a constructor value escaping this scope
+        // prevents this fallback from proving which implementation is invoked.
+        return "stop";
+      }, 80_000);
+      stableClasses.set(symbol,safe);
+      return safe;
+    });
+  }
+
   // Check the creating expression before accepting a method declaration.
   // A structural interface or a union of possible classes cannot identify a factory.
-  function constructed(checker: ts.TypeChecker, raw: ts.Expression, owner: ts.ClassDeclaration,
+  function constructed(checker: ts.TypeChecker, raw: ts.Expression, method: ts.MethodDeclaration,
     depth = 0): boolean {
     if (depth >= 6 || --remaining < 0) return false;
     const value = peel(raw);
-    if (ts.isNewExpression(value) && ts.isIdentifier(value.expression)) {
-      let binding = bindingAt(checker,value.expression);
-      if (binding && binding.flags & ts.SymbolFlags.Alias) binding = checker.getAliasedSymbol(binding);
-      return binding?.valueDeclaration === owner;
-    }
+    if (ts.isNewExpression(value))
+      return !!method.name && ts.isIdentifier(method.name) && verifiedMethod(checker,value,method.name.text) === method;
     if (ts.isIdentifier(value)) {
-      const init = constInitializer(bindingAt(checker,value));
-      return !!init && constructed(checker,init,owner,depth+1);
+      const binding = bindingAt(checker,value);
+      const init = constInitializer(binding);
+      const decl = binding?.valueDeclaration;
+      return !!init && !!binding && !!decl && ts.isVariableDeclaration(decl) &&
+        localObjectReads(checker,binding,decl,method.name.getText(),
+          ts.isReturnStatement(value.parent) ? value : undefined) && constructed(checker,init,method,depth+1);
     }
     if (!ts.isCallExpression(value) || !ts.isIdentifier(value.expression)) return false;
     const binding = bindingAt(checker,value.expression);
@@ -98,7 +122,7 @@ export function createReceiverFlow() {
     if (!returns.has(fn)) returns.set(fn, factoryReturns(fn));
     const result = returns.get(fn)!;
     return result.complete && result.values.length > 0 &&
-      result.values.every(v => constructed(checker,v,owner,depth+1));
+      result.values.every(v => constructed(checker,v,method,depth+1));
   }
 
   return (checker: ts.TypeChecker, receiver: ts.Expression, key: string): readonly ts.Declaration[] | undefined => {
@@ -157,7 +181,7 @@ export function createReceiverFlow() {
           const exact = ts.isIdentifier(id) || (ts.isPropertyAccessExpression(id) && ts.isIdentifier(id.expression) &&
             (bindingAt(checker,id.expression)?.declarations?.some(ts.isNamespaceImport) ||
               (decl && ts.isMethodDeclaration(decl) && ts.isClassDeclaration(decl.parent) &&
-                !decl.parent.heritageClauses?.length && constructed(checker,id.expression,decl.parent))));
+                !decl.parent.heritageClauses?.length && constructed(checker,id.expression,decl))));
           if (exact && binding?.declarations?.length === 1 && fn && callable(fn) && fn.body && !fn.asteriskToken &&
               !fn.getSourceFile().isDeclarationFile && !value.arguments.some(ts.isSpreadElement)) {
             const asyncFn = fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
@@ -180,7 +204,7 @@ export function createReceiverFlow() {
           return signatures.length > 0 && signatures.length <= 16 && signatures.every(signature => {
             const decl = signature.getDeclaration();
             if (!decl || (!decl.getSourceFile().isDeclarationFile &&
-              !(ts.isMethodDeclaration(decl) && decl.body && ts.isClassDeclaration(decl.parent)))) return false;
+              (!ts.isNewExpression(value) || verifiedMethod(checker,value,key) !== decl))) return false;
             declarations.add(decl);
             return true;
           });

@@ -539,6 +539,7 @@ export class AtlasEngine {
     const jvmInputs = workspace.inputs.filter((item) => item.state === "present" && !archivedCopy(item.path) && /\.(?:kt|java)$/u.test(item.path));
     const compilerLibraryVersion = verifiedTypeScriptLibraryVersion();
     const databaseSnapshotKeys = [
+      "typescript-receiver-flow@1",
       auxiliaryId+"@"+auxiliaryVersion,
       `typescript-compiler-libraries:${compilerLibraryVersion}`,
       ...(jvmInputs.length ? [`${JVM_SOURCE_ID}@${JVM_SOURCE_VERSION}`] : []),

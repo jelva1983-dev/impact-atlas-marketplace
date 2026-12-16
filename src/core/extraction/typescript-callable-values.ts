@@ -553,7 +553,7 @@ function objectBindingPath(declaration: ts.BindingElement) {
   return undefined;
 }
 
-function localObjectReads(
+export function localObjectReads(
   checker: ts.TypeChecker, symbol: ts.Symbol, declaration: ts.VariableDeclaration, protectedMember?: string,
   returnedValue?: ts.Identifier
 ): boolean {
@@ -602,7 +602,7 @@ function instanceMethodRemainsStable(concrete: ts.ClassDeclaration, name: string
   }, 80_000);
 }
 
-function returnedInstanceMethod(
+export function returnedInstanceMethod(
   checker: ts.TypeChecker, value: ts.NewExpression, name: string,
   constructorStable: (binding: ts.Symbol, scope: ts.Node) => boolean
 ): ts.MethodDeclaration | undefined {
