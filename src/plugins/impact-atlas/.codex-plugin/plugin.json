@@ -1,6 +1,6 @@
 {
   "name": "impact-atlas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Evidence-backed dependency and change-impact analysis for Codex.",
   "author": {
     "name": "Impact Atlas Contributors"
@@ -16,7 +16,7 @@
   "interface": {
     "displayName": "Impact Atlas",
     "shortDescription": "Trace code and data change impact.",
-    "longDescription": "Uses evidence-backed dependency analysis and explicit completeness reporting to help Codex scope project changes.",
+    "longDescription": "Map dependencies, locate relevant source and tests, and compare the impact of a change. Reuse reviewed code ranges and see where static analysis needs a closer look.",
     "developerName": "Impact Atlas Contributors",
     "category": "Developer Tools",
     "capabilities": [

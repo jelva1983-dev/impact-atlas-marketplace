@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   readdirSync,
   rmSync,
@@ -17,6 +18,9 @@ const projectRoot = path.resolve(
   ".."
 );
 const cliPath = path.join(projectRoot, "dist", "cli", "index.js");
+const expectedVersion = JSON.parse(readFileSync(path.join(projectRoot, "package.json"), "utf8")).version;
+const doctor = JSON.parse(execFileSync(process.execPath, [cliPath, "doctor"], { encoding: "utf8" }));
+if (doctor.version !== expectedVersion) throw new Error("CLI version differs from package.json.");
 
 function temporaryRoot(prefix) {
   return realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));

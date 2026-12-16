@@ -74,9 +74,12 @@ export const atlasImpactInputSchema = z
         inspectSiteOffset:z.int().nonnegative().optional().describe("Continue a site report using its nextSiteOffset with the same generation and options.")
       }).strict(),
       z.object({kind:z.literal("summary"),changed:z.boolean().optional(),
+        miniMap:z.union([z.boolean(),z.literal("auto")]).optional().describe("One exact symbol. Use auto for focused context (B) or expanded map (C) by risk. True forces the full map with eight checks per page."),
+        includeTargetContext:z.boolean().optional().describe("With miniMap on the first page, include the compact verified context for the target file. This can return source text."),
+        mapCursor:z.string().regex(/^(map:[0-9a-f]{24})\.\d{1,8}$/u).optional().describe("Continue miniMap candidates on the same generation and locator."),
         intent:z.literal("signature").optional().describe("Prioritize callers, re-exports, endpoints and tests without filtering the inventory."),
         includeExcerpt:z.boolean().optional().describe("Read up to five hash-verified source lines per target, up to 200 characters each."),
-        plannedFiles:z.array(z.string().min(1).max(4096)).max(1000).optional().describe("Check these workspace-relative paths against changes since the baseline generation or Git HEAD."),
+        plannedFiles:z.array(z.string().min(1).max(4096)).max(1000).optional().describe("Before editing, list known workspace-relative edit targets for automatic map selection. Also checks changes since the baseline generation or Git HEAD."),
         baselineGeneration:z.string().regex(/^snapshot:[0-9a-f]{24}$/u).optional().describe("Compare to the pre-edit Atlas generation using the same locators and bounds. Omit changed:true."),
          verificationCursor:z.string().min(1).max(48).optional().describe("Continue verifyAgain using the same locator, baseline generation and traversal bounds."),
          incomingHttp: z.boolean().optional().describe("For reached fixed HTTP routes, inspect indexed request sites for matching methods and paths with unverified origins."),
@@ -175,6 +178,7 @@ export const atlasRefreshInputSchema = z
       generation: z.string().regex(/^snapshot:[0-9a-f]{24}$/u),
       target: z.string().min(1).max(4_096), files: contextFiles.optional(), cursor: contextCursor.optional(),
       pageProof: contextPageProof.optional(),
+      mapProof: z.string().regex(/^map-proof:[0-9a-f]{24}$/u).optional().describe("Also pin reviewed static map evidence for drift detection, never a test outcome."),
       receipts: z.array(z.object({ id: contextId, proof: contextProof }).strict()).min(1).max(MAX_CONTEXT_RECEIPTS).optional()
     }).strict().refine(check => (check.pageProof === undefined) !== (check.receipts === undefined), {
       message: "Acknowledge one page proof or individual context receipts."
@@ -613,6 +617,8 @@ const calibrationStatusSummarySchema = z.object({
 }).strict();
 
 const inputCoverageSchema = z.object({
+  migrationIssues: z.array(z.object({code:z.string(),count:z.int().positive(),files:z.int().positive()})).max(8).optional(),
+  otherMigrationCodes: z.int().nonnegative().optional(),
   failureExamples: z.array(z.object({extractorId:z.string(),path:z.string()})).max(8),
   byCause: z.object({no_extractor: z.int().nonnegative(), build_or_cache: z.int().nonnegative(), other: z.int().nonnegative()}),
   skipped: z.int().nonnegative(), failures: z.int().nonnegative(), failedPaths: z.int().nonnegative(),
@@ -792,7 +798,7 @@ const workflowOutput = z.discriminatedUnion("workflow", [
         items: z.array(z.object({
           path: z.string(), range: sourceReadRange, line: z.int().positive(), column: z.int().positive(),
           state: contextState, id: contextId.optional(), source: z.string().optional(), proof: contextProof.optional(),
-          evidence: contextEvidence
+          evidence: contextEvidence, textOnly: z.literal(true).optional()
         })).max(MAX_CONTEXT_RECEIPTS)
       }),
       contextCoverage.extend({
@@ -803,6 +809,7 @@ const workflowOutput = z.discriminatedUnion("workflow", [
           facts: z.array(contextEvidence.extend({
             sites: z.array(z.object({ line: z.int().positive(), column: z.int().positive(),
               reusedRange: z.tuple([z.int().positive(), z.int().positive()]).optional(),
+              textOnly: z.literal(true).optional(),
               unavailable: z.literal(true).optional()
             })).min(1).max(MAX_CONTEXT_RECEIPTS)
           })).max(MAX_CONTEXT_RECEIPTS),
@@ -1055,7 +1062,7 @@ export const atlasPathOutputSchema = resultSchema(
 );
 
 export const atlasRefreshOutputSchema = resultSchema(z.union([
-  z.object({ snapshotId: z.string(), contextCheck: z.object({ acknowledged: z.int().positive() }) }),
+  z.object({ snapshotId: z.string(), contextCheck: z.object({ acknowledged: z.int().positive(), mapPinned: z.literal(true).optional() }) }),
   z.object({
     published: z.literal(true),
     inputCoverage: inputCoverageSchema.optional(),

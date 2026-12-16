@@ -1,10 +1,11 @@
 import { inputCoverage } from "../../core/application/input-coverage.js";
 import { readImpactBaseline } from "../../core/application/change-impact-comparison.js";
-import { compactContextFiles, type ContextCheck } from "../../core/application/verified-context.js";
+import type { ContextCheck } from "../../core/application/verified-context.js";
 import { projectCoverage } from "../../core/application/project-coverage.js";
 import { withKotlinReceiverEvidence } from "../../core/application/kotlin-receiver-evidence.js";
 import { resolveEntityReference } from "../../core/application/graph-queries.js";
-import { readVerifiedContext, saveVerifiedContext } from "../sqlite/verified-context-store.js";
+import { readVerifiedContext, saveVerifiedContext, readMapPin } from "../sqlite/verified-context-store.js";
+import { verifyMapPin, type MapPin } from "../../core/application/change-mini-map.js";
 import { bindTestTrace, checkTraceSyntax, spanKey, withTestTraces, type TestTrace } from "../../core/application/test-observations.js";
 import { verifySourceLink, withVerifiedSourceLinks, type SourceLinkProposal, type SourceLinkResult } from
   "../../core/application/verified-source-links.js";
@@ -212,7 +213,7 @@ export interface AtlasMcpServiceOptions {
   readonly refreshFailureObserverFactory?: () => RefreshFailureObserver;
 }
 
-import { compactFileInventory, diagnoseFiles, diagnoseLocators, summarizeImpact, verifiedContextPlan } from "../../core/application/change-workflow.js";
+import { compactFileInventory, compactVerifiedPlan, diagnoseFiles, diagnoseLocators, summarizeImpact, verifiedContextPlan } from "../../core/application/change-workflow.js";
 import type { WorkspaceFileHashCache } from "../../core/workspace/bounded-workspace-file.js";
 import { releaseReadiness } from "../../core/application/release-readiness.js";
 import { reviewCommits } from "../review/commit-review.js";
@@ -346,30 +347,12 @@ export class AtlasMcpService {
         throw atlasMcpError("INVALID_ARGUMENT", "Context accepts one exact locator using the normal reverse impact bounds.");
       if (options.atGeneration !== undefined && options.atGeneration !== current.graph.snapshotId)
         throw atlasMcpError("STALE_WORKSPACE", "The requested context belongs to a different generation.", true);
-      let retained: ReadonlySet<string> = new Set();
-      let storage: "available" | "unavailable" = "available";
-      if (!options.forceRead) {
-        try {
-          retained = readVerifiedContext(this.#contextDirectory(current));
-        } catch {
-          storage = "unavailable";
-        }
-      }
+      const {retained, storage} = this.#contextState(current, options.forceRead);
       try {
-        const { report, pageProof } = verifiedContextPlan(current, input.paths[0]!, options.files,
+        const plan = verifiedContextPlan(current, input.paths[0]!, options.files,
           retained, options.includeSources, options.cursor);
-        if (options.compact) {
-          return this.#bounded({ workflow: options.kind, snapshotId: current.graph.snapshotId, workspace, report: {
-            format: "compact" as const, storage, completeness: report.completeness,
-            totalFiles: report.totalFiles, unselectedFiles: report.unselectedFiles,
-            totalSites: report.totalSites, nextCursor: report.nextCursor,
-            ...(report.outsideScope.length ? { outsideScope: report.outsideScope } : {}),
-            ...(report.filesWithoutSites.length ? { filesWithoutSites: report.filesWithoutSites } : {}),
-            ...(report.items.some(item => "source" in item) ? { pageProof } : {}),
-            files: compactContextFiles(report.items)
-          } });
-        }
-        return this.#bounded({ workflow: options.kind, snapshotId: current.graph.snapshotId, workspace, report: { ...report, storage } });
+        return this.#bounded({ workflow: options.kind, snapshotId: current.graph.snapshotId, workspace,
+          report: options.compact ? compactVerifiedPlan(plan, storage) : { ...plan.report, storage } });
       } catch (error) {
         if (error instanceof RangeError) throw atlasMcpError("INVALID_ARGUMENT", error.message);
         throw error;
@@ -392,13 +375,22 @@ export class AtlasMcpService {
           throw new RangeError("Compact inventory and site inspection are separate views.");
         if (options.kind !== "diagnose" && input.direction === "forward") throw new RangeError("File impact requires reverse direction.");
         const limit = input.maxNodes ?? input.maxResults;
+        if (options.kind === "summary" && options.includeTargetContext &&
+            (!options.miniMap || options.mapCursor || options.verificationCursor))
+          throw new RangeError("Request target context only with the first miniMap page.");
         report = options.kind === "files"
           ? options.compact
             ? compactFileInventory(current, input.paths[0]!, input.maxDepth, limit, options.cursor, options.changed)
             : diagnoseFiles(current, input.paths[0]!, input.maxDepth, limit, options.cursor, options.changed,
               options.inspect, options.inspectFiles, options.inspectSiteOffset)
           : options.kind === "summary"
-            ? summarizeImpact(current, input.paths, input.maxDepth, limit, options.changed, options,
+            ? summarizeImpact(current, input.paths, input.maxDepth, limit, options.changed,
+              { ...options, readPin: key => readMapPin(this.#contextDirectory(current), key),
+                targetContext: options.includeTargetContext ? file => {
+                  // Context acknowledgements must match the persisted generation used by recordContextCheck.
+                  const { retained, storage } = this.#contextState(persisted);
+                  return compactVerifiedPlan(verifiedContextPlan(persisted, input.paths[0]!, [file], retained, true), storage);
+                } : undefined },
               options.baselineGeneration === undefined ? undefined : {
                 current: persisted,
                 baseline: readImpactBaseline(resolved.session!.store, persisted, options.baselineGeneration,
@@ -861,6 +853,15 @@ export class AtlasMcpService {
       if (error instanceof RangeError) throw atlasMcpError("INVALID_ARGUMENT", error.message);
       throw error;
     }
+    let pin: MapPin | undefined;
+    if (check.mapProof !== undefined) {
+      try {
+        pin = verifyMapPin(current, resolveEntityReference(current, check.target), plan.report.target.path, check.mapProof);
+      } catch (error) {
+        if (error instanceof RangeError) throw atlasMcpError("INVALID_ARGUMENT", error.message);
+        throw error;
+      }
+    }
     const receipts = check.receipts;
     if (check.pageProof !== undefined) {
       if (receipts !== undefined || check.pageProof !== plan.pageProof)
@@ -875,11 +876,20 @@ export class AtlasMcpService {
       throw atlasMcpError("STALE_WORKSPACE", "Generation changed while confirming context.", true);
     const ids = [...new Set((receipts ?? plan.receipts).map(receipt => receipt.id))];
     try {
-      saveVerifiedContext(this.#contextDirectory(current), ids);
+      saveVerifiedContext(this.#contextDirectory(current), ids, pin);
     } catch {
       throw atlasMcpError("STATE_UNAVAILABLE", "The local verified context could not be saved.", true);
     }
-    return { snapshotId: current.graph.snapshotId, contextCheck: { acknowledged: ids.length } };
+    return { snapshotId: current.graph.snapshotId, contextCheck: { acknowledged: ids.length, ...(pin ? { mapPinned: true } : {}) } };
+  }
+
+  #contextState(index: AtlasIndex, forceRead = false) {
+    try {
+      return { retained: forceRead ? new Set<string>() : readVerifiedContext(this.#contextDirectory(index)),
+        storage: "available" as const };
+    } catch {
+      return { retained: new Set<string>(), storage: "unavailable" as const };
+    }
   }
 
   #contextDirectory(index: AtlasIndex): string {

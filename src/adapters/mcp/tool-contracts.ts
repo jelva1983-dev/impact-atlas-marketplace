@@ -112,6 +112,8 @@ export interface AtlasImpactInput extends AtlasWorkspaceInput {
         readonly inspectFiles?: readonly string[] | undefined
         readonly inspectSiteOffset?: number | undefined }
     | { readonly kind: "summary"; readonly changed?: boolean | undefined; readonly intent?: "signature" | undefined;
+        readonly miniMap?: boolean | "auto" | undefined; readonly mapCursor?: string | undefined;
+        readonly includeTargetContext?: boolean | undefined;
         readonly includeExcerpt?: boolean | undefined; readonly plannedFiles?: readonly string[] | undefined;
         readonly baselineGeneration?: string | undefined; readonly verificationCursor?: string | undefined;
         readonly testResults?: ChangeTestResults | undefined; readonly incomingHttp?: boolean | undefined }
@@ -238,4 +240,4 @@ export interface AtlasRefreshData {
 }
 
 export type AtlasRefreshOutput = AtlasToolResult<AtlasRefreshData |
-  { readonly snapshotId: SnapshotId; readonly contextCheck: { readonly acknowledged: number } }>;
+  { readonly snapshotId: SnapshotId; readonly contextCheck: { readonly acknowledged: number; readonly mapPinned?: boolean } }>;

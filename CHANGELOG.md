@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.0
+
+- Add an automatic change mini map for an exact TypeScript or JavaScript symbol. Include known edit targets and signature changes in the first request.
+- Return compact target context with the map on request. Reuse unchanged analysis across pages and revalidate acknowledged source ranges between sessions.
+- Support review fingerprints in focused mode. Offer a map fingerprint on the final page of a complete source scan and withhold whole-page acknowledgement when a site is unavailable.
+- Identify additional candidate tests, wrappers, HTTP handlers, RPC calls, and selected Kotlin and SQL review locations. Group migration diagnostics by cause.
+- Update the Codex skill and run its examples against a test MCP server. Add offline tools for measuring context reuse and comparing agent trials.
+
+Existing summary requests still work. Older source acknowledgements may require a new review. The analysis reports gaps and does not run tests or modify the application.
+
 ## v0.2.0
 
 - Find and rank symbols from an English description and narrow the search to a project directory.

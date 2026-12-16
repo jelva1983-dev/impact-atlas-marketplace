@@ -1,6 +1,6 @@
 {
   "name": "impact-atlas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "private": true,
   "description": "Evidence-backed project dependency and change-impact engine for developers and AI agents.",
@@ -21,10 +21,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/package-plugin.mjs",
-    "test": "vitest run --config config/vitest.config.ts",
+    "test": "node --test scripts/score-map-trials.test.mjs && vitest run --config config/vitest.config.ts",
     "lint": "tsc -p config/tsconfig.check.json --noEmit --pretty false",
     "check": "npm run lint && npm test && npm run build",
-    "verify:mcp": "node scripts/verify-mcp.mjs",
+    "verify:mcp": "node scripts/verify-map-skill.mjs && node scripts/verify-mcp.mjs",
     "verify:cli": "node scripts/verify-cli.mjs",
     "verify:a6-closure": "node scripts/run-a6-diagnostic-closure.mjs",
     "native:prepare-node-kit": "node scripts/prepare-windows-native-node-kit.mjs",

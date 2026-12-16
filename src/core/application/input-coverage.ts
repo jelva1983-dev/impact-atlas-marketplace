@@ -1,6 +1,13 @@
 import path from "node:path";
 import type { AnalysisScope } from "../domain/index.js";
 
+// Reducer failures concern the modeled migration history. Do not equate
+// these with SQL grammar errors, or expose unbounded diagnostic text.
+export function migrationIssue(message: string) {
+  const code = /^(POSTGRES_SOURCE_[A-Z_]{1,64}):/u.exec(message)?.[1];
+  return code;
+}
+
 function fileRole(file: string): string {
   const ext = path.posix.extname(file).toLowerCase();
   if (/\.(?:[cm]?[jt]sx?|sql|py|ps1|sh|java|kt|kts|gradle|css|html|wasm|go|rs|c|cc|cpp|h|hpp|cs|swift|rb|php)$/.test(ext)) return "code_or_build";
@@ -27,8 +34,17 @@ export function inputCoverage(scope: AnalysisScope) {
     else groups.set(key, { area, cause, role, format, reason: item.reason, count: 1, example: item.path });
   }
   const failures = new Map<string, number>();
+  const migrationIssues = new Map<string, Set<string>>();
+  const migrationCounts = new Map<string,number>();
   const examples = new Map<string,{extractorId:string; path:string}>();
   for (const item of scope.parseFailures) {
+    const code = item.path.endsWith(".sql") && migrationIssue(item.message);
+    if (code) {
+      const paths = migrationIssues.get(code) ?? new Set<string>();
+      paths.add(item.path);
+      migrationIssues.set(code, paths);
+      migrationCounts.set(code, (migrationCounts.get(code) ?? 0) + 1);
+    }
     failures.set(item.extractorId, (failures.get(item.extractorId) ?? 0) + 1);
     if (!examples.has(item.extractorId) && examples.size < 8)
       examples.set(item.extractorId,{extractorId:item.extractorId,path:item.path});
@@ -40,6 +56,11 @@ export function inputCoverage(scope: AnalysisScope) {
   return {
     byCause, skipped: scope.skippedInputs.length, failures: scope.parseFailures.length,
     failureExamples:[...examples.values()],
+    ...(migrationIssues.size ? {
+      migrationIssues: [...migrationIssues].sort(([a],[b])=>a.localeCompare(b)).slice(0,8)
+        .map(([code, paths])=>({code, count:migrationCounts.get(code)!, files:paths.size})),
+      otherMigrationCodes: Math.max(0,migrationIssues.size-8)
+    } : {}),
     failedPaths: new Set(scope.parseFailures.map(x => x.path)).size,
     byExtractor: Object.fromEntries(failures), groups: sorted.slice(0, 24),
     otherGroups: Math.max(0, sorted.length - 24), otherInputs: sorted.slice(24).reduce((sum, g) => sum + g.count, 0)

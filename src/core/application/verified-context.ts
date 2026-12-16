@@ -2,6 +2,7 @@ import type { DependencyEdge, GraphEntity, RelationConfidence } from "../domain/
 import { stableId } from "../infrastructure/hash.js";
 import { readBoundedTypeScriptSource } from "../workspace/bounded-workspace-file.js";
 import type { AtlasIndex } from "./atlas-engine.js";
+import { rangeResolver } from "./context-range.js";
 
 export const MAX_CONTEXT_FILES = 8;
 export const MAX_CONTEXT_RECEIPTS = MAX_CONTEXT_FILES * 3;
@@ -18,6 +19,7 @@ export interface ContextCheck {
   readonly cursor?: string | undefined;
   readonly receipts?: readonly ContextReceipt[] | undefined;
   readonly pageProof?: string | undefined;
+  readonly mapProof?: string | undefined;
 }
 
 export interface ContextAnchor {
@@ -47,6 +49,10 @@ export function projectVerifiedContext(
 ) {
   const inputs = new Map(index.workspace.inputs.filter(input => input.state === "present").map(input => [input.path, input]));
   const sources = new Map<string, readonly string[] | null>();
+  const resolvers = new Map<string, ReturnType<typeof rangeResolver>>();
+  const configuration = [...inputs.values()].filter(i =>
+    /(?:^|\/)(?:package(?:-lock)?|tsconfig(?:\.[^/]+)?|jsconfig)\.json$/u.test(i.path) &&
+    !i.path.split("/").includes("node_modules")).map(i => [i.path, i.contentHash]);
   const hashes = [...new Set(index.scope.extractors.map(item => item.extractorId + ":" + item.extractorVersion))].sort();
   const binding = [index.workspace.identity.projectId, index.workspace.identity.worktreeId,
     index.scope.profiles, index.scope.analysisContextId, index.scope.postgresBaselineId,
@@ -64,13 +70,6 @@ export function projectVerifiedContext(
     if (!input || (from && !inputs.has(from)) || (to && !inputs.has(to))) {
       return { ...row, state: "unavailable" as const };
     }
-    const id = stableId("context", JSON.stringify([
-      "source-context-v1", binding, path, input.contentHash, first, last, line, fact.relation,
-      fact.from.lineageId, from && inputs.get(from)?.contentHash,
-      fact.to?.lineageId, to && inputs.get(to)?.contentHash, fact.confidence, fact.evidenceKey
-    ]));
-    const reusable = retained.has(id);
-    if (!includeSources && !reusable) return { ...row, id, state: "read" as const };
     if (!sources.has(path)) {
       const read = readBoundedTypeScriptSource(input, index.workspace.identity.root, 2 * 1024 * 1024);
       sources.set(path, "text" in read ? read.text.split(/\r\n|[\r\n]/u) : null);
@@ -80,9 +79,22 @@ export function projectVerifiedContext(
       return { ...row, state: "unavailable" as const };
     }
     const source = range.join("\n");
+    const lines = sources.get(path)!;
+    if (!resolvers.has(path) && lines) resolvers.set(path, rangeResolver(path, lines));
+    const local = from === path && fact.confidence === "confirmed" &&
+      (fact.relation === "declares" || fact.relation === "calls")
+      ? resolvers.get(path)?.(fact.from.name, line, column, first, last, source) : undefined;
+    const fileKey = (file?: string) => file === path && local ? local : file && inputs.get(file)?.contentHash;
+    const id = stableId("context", JSON.stringify([
+      "source-context-v3", binding, configuration, path, local ?? [input.contentHash, first, last, line, column],
+      fact.relation, fact.from.lineageId, fileKey(from), fact.to?.lineageId, fileKey(to),
+      fact.confidence, fact.evidenceKey
+    ]));
+    const reusable = retained.has(id);
+    if (!includeSources && !reusable) return { ...row, id, state: "read" as const };
     const proof = stableId("context-proof", id + "\0" + source);
     receipts.push({ id, proof });
-    if (reusable) return { ...row, id, state: "reuse" as const };
+    if (reusable) return { ...row, id, state: "reuse" as const, textOnly: true as const };
     return { ...row, id, state: "read" as const, source, proof };
   });
   return { items, receipts };
@@ -93,6 +105,7 @@ export interface CompactContextSite {
   line: number;
   column: number;
   reusedRange?: [number, number];
+  textOnly?: true;
   unavailable?: true;
 }
 
@@ -124,7 +137,10 @@ export function compactContextFiles(items: readonly ProjectedSite[]) {
       file.facts.set(key, fact);
     }
     const site: CompactContextSite = { line: item.line, column: item.column };
-    if (item.state === "reuse") site.reusedRange = [item.range.startLine, item.range.endLine];
+    if (item.state === "reuse") {
+      site.reusedRange = [item.range.startLine, item.range.endLine];
+      site.textOnly = true;
+    }
     if (item.state === "unavailable") site.unavailable = true;
     fact.sites.push(site);
     if ("source" in item && item.source !== undefined) {

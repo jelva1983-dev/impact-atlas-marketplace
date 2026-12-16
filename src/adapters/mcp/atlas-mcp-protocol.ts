@@ -4,6 +4,7 @@ import {
   type CallToolResult
 } from "@modelcontextprotocol/sdk/types.js";
 import { fileURLToPath } from "node:url";
+import { impactAtlasVersion } from "../../version.js";
 
 import type { AtlasMcpService } from "./atlas-mcp-service.js";
 import { atlasRuntimeIdentity } from "./runtime-identity.js";
@@ -28,7 +29,7 @@ export function createAtlasMcpProtocol(
   runtime = atlasRuntimeIdentity()
 ): McpServer {
   const server = new McpServer(
-    { name: "impact-atlas", version: "0.2.0" },
+    { name: "impact-atlas", version: impactAtlasVersion },
     { instructions: atlasMcpInstructions }
   );
   let protocolRootsNeedSync = true;
@@ -76,7 +77,7 @@ export function createAtlasMcpProtocol(
     {
       title: "Analyze change impact",
       description:
-        "Find entities that may be affected by changed paths or entity IDs in the current immutable generation.",
+        "Find impacted entities. For one exact symbol start with summary miniMap:'auto'. Include known plannedFiles and, for signature changes, intent:'signature' before editing. Request includeTargetContext for verified source. Verify candidate tests separately.",
       inputSchema: atlasImpactInputSchema,
       outputSchema: atlasImpactOutputSchema,
       annotations: readOnlyAnnotations()

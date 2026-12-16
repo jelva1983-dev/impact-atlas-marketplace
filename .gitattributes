@@ -1,2 +1,4 @@
 plugins/impact-atlas/** -text
 plugins/impact-atlas/releases/**/hooks/refresh.cjs -whitespace
+# Preserve upstream license blocks and string contents in generated bundles.
+plugins/impact-atlas/releases/**/server/chunk-*.mjs -whitespace

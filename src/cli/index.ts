@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
+import { impactAtlasVersion } from "../version.js";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { inputCoverage } from "../core/application/input-coverage.js";
 import { withTestTraces } from "../core/application/test-observations.js";
@@ -53,6 +54,8 @@ interface CliArguments {
   readonly inspectFiles: readonly string[];
   readonly inspectSiteOffset?: number;
   readonly summary: boolean;
+  readonly miniMap: boolean | "auto";
+  readonly mapCursor?: string;
   readonly signature: boolean;
   readonly excerpt: boolean;
   readonly plannedFiles: string[];
@@ -100,6 +103,8 @@ function parseArguments(argv: readonly string[]): CliArguments {
   let cursor: string | undefined;
   let files = false;
   let summary = false;
+  let miniMap: boolean | "auto" = false;
+  let mapCursor: string | undefined;
   let signature = false;
   let excerpt = false;
   const plannedFiles: string[] = [];
@@ -142,6 +147,17 @@ function parseArguments(argv: readonly string[]): CliArguments {
         throw new Error("--inspect-site-offset accepts a nonnegative integer.");
     } else if (argument === "--summary" && command === "diagnose") {
       summary = true;
+    } else if (argument === "--mini-map" && command === "diagnose") {
+      if (miniMap === "auto") throw new Error("Choose --auto-map or --mini-map.");
+      summary = miniMap = true;
+    } else if (argument === "--auto-map" && command === "diagnose") {
+      if (argv.includes("--mini-map")) throw new Error("Choose --auto-map or --mini-map.");
+      summary = true;
+      miniMap = "auto";
+    } else if (argument === "--map-cursor" && command === "diagnose") {
+      summary = true;
+      if (!miniMap) miniMap = true;
+      mapCursor = valueAfter(argv,index++,argument);
     } else if (argument === "--signature" && command === "diagnose") {
       signature = true;
     } else if (argument === "--excerpt" && command === "diagnose") {
@@ -195,6 +211,7 @@ function parseArguments(argv: readonly string[]): CliArguments {
   return {
     command,
     files, summary, changed, traceSteps, signature, excerpt, plannedFiles,
+    miniMap, ...(mapCursor !== undefined ? {mapCursor} : {}),
     ...(baselineGeneration === undefined ? {} : { baselineGeneration }),
     inspectFiles,
     ...(siteInspection === undefined ? {} : {siteInspection}),
@@ -231,7 +248,7 @@ Usage:
   atlas calibration [--root <dir>] [--profiles <single-profile>]
   atlas impact <path-or-entity> [...] [--direction forward|reverse] [--max-depth <n>] [--max-nodes <n>] [--max-paths <n>] [--max-results <n>]
   atlas diagnose "<symbol, route URL, file:line, stack trace or description>" [up to 3 more locators] [--max-depth <n>] [--max-nodes <n>] [--direction forward|reverse] [--trace-steps] [--summary|--files] [--changed|--baseline-generation <id>] [--cursor <cursor>] [--root <dir>]
-    Summary options: [--signature] [--excerpt] [--planned-file <relative-path> ...]
+    Summary options: [--signature] [--excerpt] [--planned-file <relative-path> ...] [--mini-map | --auto-map] [--map-cursor <cursor>]
   atlas review <base-commit-id> <head-commit-id> [--root <dir>]
   atlas release <environment> <deployment> <signed-evidence.json> [ordered-stage ...] [--root <dir>]
   atlas explain <path-or-entity> [--max-results <n>]
@@ -268,7 +285,7 @@ async function main(): Promise<void> {
   if (args.command === "doctor") {
     print({
       product: "Impact Atlas",
-      version: "0.1.0",
+      version: impactAtlasVersion,
       phase: "phase-3-mcp-integration",
       runtime: "node-24-lts",
       engine: "sqlite-immutable-generations",
@@ -589,7 +606,7 @@ async function main(): Promise<void> {
           index => isCompatibleBuiltInGeneration(index, relationDiagnosticMode));
       print(args.summary
         ? summarizeImpact(current, args.positional, depth, limit, args.changed, {
-          intent: args.signature ? "signature" : undefined, includeExcerpt: args.excerpt,
+          intent: args.signature ? "signature" : undefined, includeExcerpt: args.excerpt, miniMap: args.miniMap, mapCursor: args.mapCursor,
           plannedFiles: args.plannedFiles.length ? args.plannedFiles : undefined, verificationCursor: args.cursor },
           baseline === undefined ? undefined : { baseline, current })
         : args.files

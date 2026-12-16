@@ -16,12 +16,14 @@ import { ANDROID_HTTP_CONTRACT_CONDITION } from "./kotlin-http-contract-tests.js
 import {
   compareImpactRelations, compareImpactWorkspace, impactFileChange, impactInputHashes
 } from "./change-impact-comparison.js";
-import { MAX_CONTEXT_FILES, MAX_CONTEXT_RECEIPTS, projectVerifiedContext, type ContextAnchor } from "./verified-context.js";
+import { compactContextFiles, MAX_CONTEXT_FILES, MAX_CONTEXT_RECEIPTS, projectVerifiedContext, type ContextAnchor } from "./verified-context.js";
 import { rankSymbolsByDescription } from "./symbol-description-ranking.js";
 import { sourceTextTestEdges } from "./source-text-test-evidence.js";
 import { bindChangeTestResults, changeTestVerification, type ChangeTestResults } from "./change-test-results.js";
 import { inspectIncomingHttp } from "./incoming-http-candidates.js";
 import { kotlinReceiverEdges } from "./kotlin-receiver-evidence.js";
+import { projectMiniMap, type MapOptions } from "./change-mini-map.js";
+import { mapReviewLeads } from "./map-review-leads.js";
 
 function locationOf(index: AtlasIndex, entity: GraphEntity) {
   const incoming =
@@ -1107,7 +1109,7 @@ export function verifiedContextPlan(index: AtlasIndex, locator: string, requeste
   }
   const last = offset + MAX_CONTEXT_RECEIPTS;
   const page = projectVerifiedContext(index, anchors.slice(offset, last), retained, includeSources);
-  const pageProof = page.receipts.length ? stableId("context-page-proof",
+  const pageProof = page.receipts.length && page.receipts.length === page.items.length ? stableId("context-page-proof",
     JSON.stringify([key, offset, page.receipts])) : undefined;
   return {
     receipts: page.receipts, pageProof,
@@ -1119,6 +1121,21 @@ export function verifiedContextPlan(index: AtlasIndex, locator: string, requeste
       completeness: result.traversalTruncated ? "incomplete" as const : result.traversal.completeness,
       items: page.items
     }
+  };
+}
+
+export function compactVerifiedPlan(plan: ReturnType<typeof verifiedContextPlan>, storage: "available" | "unavailable") {
+  const { report, pageProof } = plan;
+  return {
+    format: "compact" as const, storage, completeness: report.completeness,
+    totalFiles: report.totalFiles, unselectedFiles: report.unselectedFiles,
+    totalSites: report.totalSites, nextCursor: report.nextCursor,
+    ...(report.outsideScope.length ? { outsideScope: report.outsideScope } : {}),
+    ...(report.filesWithoutSites.length ? { filesWithoutSites: report.filesWithoutSites } : {}),
+    // A changed test can require a new map pin while every source range is
+    // already acknowledged. Revalidate the page without resending its text.
+    ...(pageProof && storage === "available" ? { pageProof } : {}),
+    files: compactContextFiles(report.items)
   };
 }
 
@@ -1240,11 +1257,14 @@ function compareSelectedImpact(
 }
 
 export function summarizeImpact(index: AtlasIndex, locators: readonly string[], maxDepth?: number, maxEntities?: number,
-  changed = false, options: { intent?: "signature" | undefined; includeExcerpt?: boolean | undefined;
+  changed = false, options: MapOptions & { intent?: "signature" | undefined; includeExcerpt?: boolean | undefined;
+    targetContext?: ((path: string) => ReturnType<typeof compactVerifiedPlan>) | undefined;
     plannedFiles?: readonly string[] | undefined; verificationCursor?: string | undefined;
     testResults?: ChangeTestResults | undefined; incomingHttp?: boolean | undefined } = {},
   comparison?: { baseline: AtlasIndex; current: AtlasIndex }) {
   if (!locators.length || locators.length > 4) throw new RangeError("Expected one to four impact locators.");
+  if ((options.mapCursor !== undefined && !options.miniMap) || (options.miniMap && locators.length !== 1))
+    throw new RangeError("Use miniMap with one exact locator and the same bounds for continuation.");
   if (comparison && changed) throw new RangeError("Compare the same locators and bounds without changed:true.");
   if (options.verificationCursor !== undefined && (!comparison || locators.length !== 1))
     throw new RangeError("A verification cursor requires one locator and a baseline generation.");
@@ -1269,6 +1289,8 @@ export function summarizeImpact(index: AtlasIndex, locators: readonly string[], 
     } : {}),
     reports: locators.map(locator => {
       const { selection, candidates, entity } = selectDiagnosticEntity(index, locator);
+      if (options.miniMap && (!entity || comparisonTarget(index, locator).entity?.id !== entity.id))
+        throw new RangeError("A mini map needs one exact indexed locator.");
       const compared = comparison && baselineHashes && currentHashes &&
         compareSelectedImpact(comparison.baseline, comparison.current, locator, baselineHashes, currentHashes,
           maxDepth, maxEntities, options.verificationCursor);
@@ -1312,8 +1334,21 @@ export function summarizeImpact(index: AtlasIndex, locators: readonly string[], 
           return route ? [route] : [];
         })
       ]);
+      const miniMap = options.miniMap ? projectMiniMap(index, entity, target.path, rows, options, {
+          depth: maxDepth, limit: maxEntities, changed, truncated: traversalTruncated,
+          signature: options.intent === "signature", planned: options.plannedFiles?.length ?? 0,
+          directCallers: rows.filter(row => !row.isTest && row.path !== target.path && firstEvidence.get(row.path)?.direct).length,
+          incomingHttp: !!options.incomingHttp
+        }, reportedTests) : undefined;
+      const leads = options.targetContext && !options.mapCursor && miniMap?.state === "static_only"
+        ? mapReviewLeads(index, miniMap.operations, traversal.inputGaps) : undefined;
       return {
         locator, selection, target, changes, seeds: seeds.length, completeness,
+        ...(options.targetContext && target.path ? { targetContext: options.targetContext(target.path) } : {}),
+        ...(leads ? { reviewLeads: leads } : {}),
+        ...(miniMap ? { miniMap,
+          remaining: { files: rows.length - shortlist.length,
+            tests: totalTests - shortlist.filter(row => row.isTest).length } } : {}),
         ...(target.path ? { targetRead: { path: target.path, reason: "declaration",
           range: target.line === null ? null : readingRange(target.line, targetLocation?.endLine),
           ...(baselineHashes && currentHashes ? { sourceChange: impactFileChange(baselineHashes, currentHashes, target.path) } : {})

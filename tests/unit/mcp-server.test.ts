@@ -197,10 +197,10 @@ describe("Impact Atlas MCP server", () => {
   it("negotiates tool capabilities, instructions, schemas, and annotations", async () => {
     const { client } = await connect();
 
-    expect(client.getServerVersion()).toEqual({
-      name: "impact-atlas",
-      version: "0.2.0"
-    });
+    const version=JSON.parse(readFileSync("package.json","utf8")).version;
+    const plugin=JSON.parse(readFileSync("src/plugins/impact-atlas/.codex-plugin/plugin.json","utf8"));
+    expect(plugin.version).toBe(version);
+    expect(client.getServerVersion()).toEqual({name:"impact-atlas",version});
     expect(client.getServerCapabilities()?.tools).toBeDefined();
     expect(client.getInstructions()).toBe(atlasMcpInstructions);
 
@@ -953,6 +953,115 @@ describe("Impact Atlas MCP server", () => {
     } }));
     expect(unavailable).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
   });
+
+  it("executes the skill examples, reuses B evidence across reconnects and rechecks drift", async () => {
+    const root=fixture();
+    const file="src/service.ts", test="tests/direct.test.ts", target=file+"#ingest";
+    mkdirSync(path.join(root,"tests"));
+    writeFileSync(path.join(root,file),"export function ingest(n:number){return n+1}");
+    const consumer=(n:number)=>"import {ingest} from '../src/service'; export function verify(){return ingest("+n+")}";
+    writeFileSync(path.join(root,test),consumer(1));
+    git(root,["add",file,test]);
+    git(root,["commit","-m","skill example"]);
+    const examples=["SKILL.md","references/diagnostic-workflows.md"].flatMap(name=>{
+      const md=readFileSync(path.join("src/plugins/impact-atlas/skills/impact-atlas",name),"utf8");
+      return [...md.matchAll(/workflow: (\{"kind":"summary"[^}]*\})/gu)].map(x=>JSON.parse(x[1]!))
+        .filter(w=>w.miniMap || w.intent || w.plannedFiles);
+    });
+    expect(examples).toHaveLength(4);
+    let server=await connect([root]);
+    const invoke=async (name:string, args:Record<string,unknown>={})=>
+      structured(await server.client.callTool({name,arguments:{root,...args}}));
+    const query=async (workflow:unknown)=>{
+      const response=await invoke("atlas_impact",{paths:[target],workflow});
+      expect(response.ok).toBe(true);
+      const data=response.data as {snapshotId:string;report:{reports:Array<{
+        miniMap:{mode:string;proof:string;selectionReasons?:string[];checkpoint:string};
+        targetContext:{pageProof:string;files:{path:string;source?:unknown}[]};
+      }>}};
+      const row=data.report.reports[0]!;
+      expect(row.targetContext.files[0]?.path).toBe(file);
+      expect(row.targetContext.pageProof).toMatch(/^context-page-proof:/);
+      expect(row.miniMap.proof).toMatch(/^map-proof:/);
+      return {...row,check:{generation:data.snapshotId,target,files:[file],
+        pageProof:row.targetContext.pageProof,mapProof:row.miniMap.proof}};
+    };
+    expect(await invoke("atlas_refresh")).toMatchObject({ok:true});
+    const [normal,files,signature,both]=examples;
+    const first=await query(normal);
+    expect(first.miniMap).toMatchObject({mode:"B",checkpoint:"not_pinned"});
+    expect(first.targetContext.files[0]?.source).toBeDefined();
+    expect((await query(files)).miniMap).toMatchObject({mode:"C",selectionReasons:["multiple_files"]});
+    expect((await query(signature)).miniMap).toMatchObject({mode:"C",selectionReasons:["signature_change"]});
+    expect((await query(both)).miniMap).toMatchObject({mode:"C",selectionReasons:["signature_change","multiple_files"]});
+    expect((await query(normal)).miniMap.mode).toBe("B");
+    const confirm=(contextCheck:unknown)=>invoke("atlas_refresh",{contextCheck});
+    expect(await confirm({...first.check,files:[test]})).toMatchObject({ok:false,error:{code:"INVALID_ARGUMENT"}});
+    expect(await confirm(first.check)).toMatchObject({ok:true,data:{contextCheck:{mapPinned:true}}});
+    const state=server.stateHome;
+    await server.close();
+    server=await connect([root],state);
+    const warm=await query(normal);
+    expect(warm.miniMap).toMatchObject({mode:"B",checkpoint:"same_source"});
+    expect(warm.targetContext.files[0]?.source).toBeUndefined();
+    expect(JSON.stringify(warm.targetContext)).toContain("reusedRange");
+    writeFileSync(path.join(root,test),consumer(3));
+    expect(await invoke("atlas_refresh")).toMatchObject({ok:true});
+    expect(await confirm(first.check)).toMatchObject({ok:false,error:{code:"STALE_WORKSPACE"}});
+    const drift=await query(normal);
+    expect(drift.miniMap).toMatchObject({mode:"C",checkpoint:"review_changes"});
+    expect(drift.targetContext.files[0]?.source).toBeUndefined();
+    expect(await confirm(drift.check)).toMatchObject({ok:true,data:{contextCheck:{mapPinned:true}}});
+    expect((await query(normal)).miniMap).toMatchObject({mode:"B",checkpoint:"same_source"});
+    writeFileSync(path.join(root,file),"export function ingest(n:number){return n+2}");
+    expect(await invoke("atlas_refresh")).toMatchObject({ok:true});
+    const changed=await query(normal);
+    expect(changed.miniMap.checkpoint).toBe("review_changes");
+    expect(changed.targetContext.files[0]?.source).toBeDefined();
+  },90_000);
+
+  it("pins a reviewed map with the context transaction and reports drift after reconnect", async () => {
+    const root = fixture();
+    const target = "src/dependency.ts#dependency";
+    const initial = await connect([root]);
+    const invoke = async (server: ConnectedAtlas, name: string, args: Record<string,unknown>) =>
+      structured(await server.client.callTool({ name, arguments: { root, ...args } }));
+    const map = async (server: ConnectedAtlas) => {
+      const result = await invoke(server, "atlas_impact", { paths:[target], workflow:{kind:"summary",miniMap:true} });
+      expect(result).toMatchObject({ ok:true });
+      return (result.data as {report:{reports:[{miniMap:{checkpoint:string;proof:string}}]}}).report.reports[0].miniMap;
+    };
+    await invoke(initial,"atlas_refresh",{});
+    const first = await map(initial);
+    expect(first).toMatchObject({checkpoint:"not_pinned",proof:expect.stringMatching(/^map-proof:/)});
+    const combined = async (server: ConnectedAtlas) => {
+      const r=await invoke(server,"atlas_impact",{paths:[target],workflow:{kind:"summary",miniMap:"auto",includeTargetContext:true}});
+      expect(r).toMatchObject({ok:true});
+      return (r.data as {report:{reports:[{targetContext:unknown}]}}).report.reports[0].targetContext;
+    };
+    const standalone=await invoke(initial,"atlas_impact",{paths:[target],workflow:{
+      kind:"context",files:["src/dependency.ts"],includeSources:true,compact:true}});
+    expect(await combined(initial)).toEqual((standalone.data as {report:unknown}).report);
+    expect(await invoke(initial,"atlas_impact",{paths:[target],workflow:{kind:"summary",includeTargetContext:true}}))
+      .toMatchObject({ok:false,error:{code:"INVALID_ARGUMENT"}});
+    const ctx = await invoke(initial,"atlas_impact",{ paths:[target],
+      workflow:{kind:"context", compact:true, includeSources:true} });
+    const page = ctx.data as {snapshotId:string;report:{pageProof:string}};
+    const confirm = (mapProof:string) => invoke(initial,"atlas_refresh",{ contextCheck:{
+      target, generation:page.snapshotId, pageProof:page.report.pageProof, mapProof } });
+    expect(await confirm("map-proof:"+"0".repeat(24))).toMatchObject({ok:false,error:{code:"INVALID_ARGUMENT"}});
+    expect((await map(initial)).checkpoint).toBe("not_pinned");
+    expect(await confirm(first.proof)).toMatchObject({ok:true,data:{contextCheck:{mapPinned:true}}});
+    await initial.close();
+    const next = await connect([root],initial.stateHome);
+    expect((await map(next)).checkpoint).toBe("same_source");
+    const previouslyRead=await combined(next);
+    expect(JSON.stringify(previouslyRead)).toContain('"textOnly":true');
+    expect(JSON.stringify(previouslyRead)).not.toContain('"source":');
+    writeFileSync(path.join(root,"src","dependency.ts"),"export function dependency(){return 'changed'}");
+    await invoke(next,"atlas_refresh",{});
+    expect((await map(next)).checkpoint).toBe("review_changes");
+  },60_000);
 
   it("reuses acknowledged context after reconnect and invalidates changes to bound source or profile", async () => {
     const root = fixture();

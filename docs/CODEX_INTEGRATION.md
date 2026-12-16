@@ -42,10 +42,35 @@ inspection and optional test observations.
 ## Example change investigation
 
 For an English description such as `process incoming billing webhook events`,
-use `atlas_impact` to select the matching symbol. Run the file view on that
-symbol to locate callers and tests. Inspect the reported evidence ranges and
-investigate any missing or ambiguous links before editing. After the change,
-refresh the index and compare against the original generation when available.
+use `atlas_impact` to select the matching symbol. After a fresh, compatible
+status, a signature change to a single TypeScript function might use this
+request. Replace the root, locator, and planned files with your own.
+
+```json
+{
+  "root": "/work/billing",
+  "paths": ["src/service.ts#processEvent"],
+  "workflow": {
+    "kind": "summary",
+    "miniMap": "auto",
+    "intent": "signature",
+    "plannedFiles": ["src/service.ts", "src/handler.ts"],
+    "includeTargetContext": true
+  }
+}
+```
+
+In the first report, inspect `targetContext`, `miniMap`, and any
+`reviewLeads`. Omit `includeTargetContext` for metadata only. If
+`miniMap.nextCursor` is present, repeat the request with that cursor in
+`workflow.mapCursor` and omit the context flag. Follow the separate file
+inventory with `impact.page.nextCursor` in `workflow.cursor`.
+
+Save the original generation. After editing and refreshing the same
+worktree, pass it as `baselineGeneration` in the summary with unchanged
+traversal bounds. Inspect `verifyAgain` and the Git diff, including deletions.
+The [mini map guide](change-mini-map.md) covers review receipts, cache
+invalidation, pagination, and limits on source discovery.
 
 The build emits the installable plugin in `dist/plugins/impact-atlas`.
 Use the bundled server launcher and keep the accompanying package files

@@ -1,10 +1,27 @@
 # Impact Atlas
 
-Impact Atlas maps code, database objects, HTTP routes, and tests into a local
-dependency graph. Use it to plan a change to a file, function, or endpoint,
-trace dependencies, and choose the first affected files and tests to inspect.
-The graph records evidence and reports gaps such as unsupported inputs,
-unresolved calls, dynamic targets, and traversal limits.
+Impact Atlas gives coding agents a local map of your project's code, HTTP
+routes, database objects, and tests. Ask which callers depend on a function,
+where to look before changing it, and which tests deserve another run.
+Each answer includes evidence and flags gaps that need a source check.
+
+## What changes in 0.3.0
+
+Suppose you add a parameter to a billing function. A search for the function
+name can miss a wrapper, an aliased import, or a test that loads a module
+indirectly. The [change mini map](docs/change-mini-map.md) brings these
+candidates together with first-read locations and the current analysis limits.
+
+| Stage | What the agent can do |
+| --- | --- |
+| Before an edit | Locate the exact symbol, state the planned files and signature change, and inspect callers and relevant tests. |
+| During an edit | Request just the source ranges needed for the question. Reuse acknowledged text after Atlas checks it again. |
+| After an edit | Compare with the saved generation, inspect changes outside the plan, and run tests for affected behavior. |
+
+Automatic mode returns a focused view (B) for small, well-supported edits
+and expands the evidence (C) for shared code, signature changes, multiple
+files, or uncertainty. A test listed on a map is a candidate. The agent
+still needs to run it and check what it asserts.
 
 ## Install in Codex
 
@@ -59,8 +76,11 @@ and the optional session hook can be configured separately.
    its exact canonical root.
 2. If the generation is missing or stale, run `atlas_refresh` with
    `mode: "incremental"` for that same worktree. Check status again.
-3. For an exact symbol such as `src/service.ts#run`, call `atlas_impact`
-   with `workflow: {"kind":"summary"}` or `{"kind":"files","compact":true}`.
+3. For an exact TypeScript or JavaScript symbol such as `src/service.ts#run`,
+   call `atlas_impact` with `workflow: {"kind":"summary","miniMap":"auto"}`.
+   Include known `plannedFiles` and add `intent:"signature"` when applicable.
+   Add `includeTargetContext:true` when the agent needs source text.
+   For a full file inventory use `{"kind":"files","compact":true}`.
    A description can return candidate symbols. Verify the intended candidate
    and repeat the query with its exact locator. Read the
    prioritized source ranges and tests, then trace a specific relationship with
@@ -78,16 +98,19 @@ and the optional session hook can be configured separately.
    uses both saved graphs and reports incomplete coverage when either side
    has gaps.
 
-For repeated work, request
+For repeated work, use the included target context first. For additional
+files or pages, request
 `workflow: {"kind":"context","compact":true,"includeSources":true}`
 for one exact locator. Read the merged source ranges and follow
-`nextCursor` for additional indexed sites. After checking a page,
-acknowledge it with `atlas_refresh` using
+`nextCursor` for additional indexed sites. If you have permission to retain
+local evidence, acknowledge each reviewed page with `atlas_refresh` using
 `contextCheck: {generation, target, files, cursor, pageProof}`. Use
 the same file selection and cursor as the page request, with no cursor
 for the first page. Later Codex sessions using the same local Atlas state
 can reuse unchanged source evidence. Report incomplete coverage and verify
-unavailable sites in source. The persisted state contains receipt IDs.
+unavailable sites in source. The review store keeps identifiers and hashes.
+Source ranges requested through MCP enter the agent's context. Recheck
+business rules and test behavior when dependencies change.
 
 ## Build and verify from source
 

@@ -9,6 +9,67 @@ Use Impact Atlas before editing a consumer project when the task can affect
 more than one project entity. For Impact Atlas repository self-development,
 follow the separate validation boundary below.
 
+## Start or resume a change
+
+1. Resolve the canonical worktree and run compact `atlas_status` first. Follow
+   the compatibility, authorization and Change Contract rules below. A missing
+   index is a coverage gap. Never use another worktree's generation.
+2. For one exact symbol on servers advertising the auto option start with
+   `atlas_impact` and `workflow: {"kind":"summary","miniMap":"auto","includeTargetContext":true}`
+   when target source is needed and permitted. Omit includeTargetContext for
+   metadata only. Before editing, add `plannedFiles` for known edit targets
+   (relative paths, including the target if edited) and `intent:"signature"`
+   for a parameter, return contract or signature change. Combine these fields
+   in this same request. A two-file edit with an unchanged signature uses
+   `workflow: {"kind":"summary","miniMap":"auto","includeTargetContext":true,"plannedFiles":["src/service.ts","tests/direct.test.ts"]}`.
+   For a known cross-service change, force `miniMap:true`.
+   When the plan grows, repeat the first page with the updated plan.
+   Expect C for multiple files or a signature change. If the map is absent,
+   manual or unexpectedly narrow, check the request and verify source.
+   Older boolean-only servers accept `miniMap:true` and separate context.
+   Mode B includes a direct check and any graph-only checks. Mode C includes
+   expanded evidence and selection reasons. Neither establishes coverage.
+   Keep the locator, bounds, baseline generation, intended files, required
+   behavior and unresolved checks through handoff or compaction. Resume with
+   fresh status, repeat that summary and reconcile changes before editing.
+   For CLI routing use `atlas diagnose "<locator>" --auto-map`.
+3. Check `remaining`. Follow `impact.page.nextCursor` as `files.cursor` for the
+   file inventory and `miniMap.nextCursor` as `summary.mapCursor` for the map
+   independently until each is null. Keep the same mode,
+   scope, intent, planned files and limits, omit includeTargetContext on later pages. Check omissions,
+   scan gaps and outside-graph candidates separately. Follow relevant RPC
+   lines, decisions and callers in source. A matched route or version literal
+   only suggests a test. Confirm which branch and assertion it exercises.
+   Check for missing direct references in scripts when coverage is partial.
+   When present, check `reviewLeads` against actual Kotlin and SQL sources.
+   A call spelling or migration mention is only a candidate. Keep input
+   gaps open and distinguish migration history conflicts from syntax errors.
+4. Inspect `targetContext` first. It is the compact first context page for
+   `files:[target.path]`. Do not request it again if already sufficient.
+   Continue with that exact file list, snapshot and context cursor. Use
+   the same list with contextCheck for actually reviewed proof. For additional
+   files prefer compact `context` over reopening whole files. Reuse acknowledged
+   ranges only for the same textual question. For an unresolved condition,
+   changed dependency, concurrent edit or missing source use current targeted
+   source or `forceRead:true`. Recheck the exact edit area immediately before
+   writing. A changed baseline requires a scope check before continuing.
+5. With permission to retain evidence, acknowledge only reviewed source.
+   For the combined first context page use `atlas_refresh` with
+   `contextCheck: {generation: snapshotId, target: locator, files: [target.path], pageProof: targetContext.pageProof}`.
+   After reviewing the full map in B or C, including omissions in source,
+   attach the final `miniMap.proof` as `contextCheck.mapProof` when available.
+   Verify `acknowledged` and, when requested, `mapPinned:true`. A partial read,
+   missing proof or scan gap leaves the corresponding review open.
+   On resume, `reusedRange` covers previously reviewed text only. Scan cache
+   hits have no review meaning. `review_changes` requires rechecking rules
+   and tests before replacing a pin. `same_source` only compares evidence.
+   A scan gap, absent pin or unverifiable fact stays open. Never infer a
+   passing test from a stored digest. Reconcile `verifyAgain` and actual
+   runner outcomes after the edit, including unmodified consumers.
+
+When these options are absent, use only advertised summary, files and
+context fields and report the limitation. See the detailed sequence below.
+
 ## Required sequence
 
 For normal authorized consumer-project work, follow this sequence. The
@@ -156,23 +217,7 @@ expansion. The public MCP surface remains exactly these five tools:
 
 No sixth public tool is implied.
 
-## Cross-service process checks
-
-Use reverse diagnosis to identify consumers of a change. To follow dependencies,
-use forward diagnosis or a forward `atlas_path`. For an ordered process, pass
-two to four resolved landmarks to `workflow: {kind: "diagnose", traceSteps: true}`
-with `direction: "forward"`. Overlap the last landmark when checking the next
-group. Inspect each transition and its evidence. Report the first unproven hop,
-including whether the search hit its bounds. If several operations touch the
-same table, constrain the path through the intended handler or routine.
-
-An Android client can have a conditional HTTP dependency on a route in an
-associated web app. Check the verb, path, service association and build-origin
-condition. Distinguish shared data, separate HTTP requests and human actions
-from direct calls. An ordered set of static paths does not establish that one
-session executed those steps. Execution order requires correlated observations
-for that session and environment. The catalog receipt count is scoped to the
-traversal; check the specific query and database object directly.
+For ordered steps, Android or cross-service analysis, read [cross-service checks](references/cross-service.md).
 
 ## Profile selection
 
@@ -219,141 +264,18 @@ label directly to `atlas_impact` unless the advertised public contract
 explicitly adds that locator form. Logical module labels and directory-like
 values such as `src/features/module-x` are discovery scopes, not entity locators.
 
-### English description when the symbol name is unknown
-
-Use `atlas_impact` with one English description in `paths` and
-`workflow: {"kind":"files","compact":true}`. Describe the operation and
-declaration kind when known. Atlas ranks indexed names using those details.
-It treats follow-up requests for callers or tests as instructions for the
-impact analysis. Exact locators take precedence when available.
-If the result asks you to choose a candidate, check its declaration in source
-and repeat the request with its stable ID or file-qualified name.
-
-If name-based search is insufficient and Needle 3 is configured, make a plain
-`atlas_impact` request with an indexed relative directory or file as `needleScope`.
-Omit `workflow` for this request. The CLI equivalent is
-`atlas impact "Find the helper that lists older document revisions" --needle-scope src/actions`.
-Needle ranks up to 512 indexed exported symbols in that scope. Its impact preview
-for the top candidate is unconfirmed. A candidate marked `nameMatch` was moved
-up because its identifier matches the description. Verify it in source before
-reusing its impact. When the scope is too broad, narrow it.
-
-Report `summary.affectedEntities`, `summary.affectedFiles` and
-`summary.entitiesWithoutFile` with direction, traversal bounds, completeness,
-and truncation. File counts are distinct paths of reached entities.
-`summary.evidenceLocations` counts distinct source positions on traversed
-relationships excluding containment. Use
-`traversedEdges` and evidence locations to identify callers and inspect tests.
-These counts describe observed impact in the selected generation.
-
-To provision the optional local backend, create a Python virtual environment at
-`<Atlas state home>/needle3/venv` and install `cactus-compute==4.2.6` in it.
-Set `XDG_CACHE_HOME=<Atlas state home>/needle3/cache` and
-`HF_HOME=<Atlas state home>/needle3/hf` while provisioning. In that environment
-run `cactus fetch` and `cactus download needle3`. Queries run offline.
-The app-owned Needle directory also stores a bounded cache of symbol vectors.
-
-## Diagnosis, change review, and environment evidence
-
-For an initial impact check, use `atlas_impact` with
-`workflow: {"kind":"summary"}` when the connected server advertises it.
-Batch up to four exact symbol or file locators in `paths`. Exact file
-locators include declarations and entry points owned by that file. Use
-`targetRead` and `firstRead` for the declaration and the first targeted source reads.
-Open the reported ranges in the current worktree with enough surrounding code
-to understand the contract. The file inventory also reports up to three
-prioritized `readSites` per file. Compare `indexedReadSites` with that preview.
-Compare the first-read length with
-the total files, test files and verification files. The location counts
-deduplicate source coordinates and preserve direct versus indirect and
-confirmed versus possible evidence. Check each report's coverage and limits.
-Follow its `followUp` for the full files inventory or request a diagnosis
-when a specific evidence chain is needed.
-When the result is incomplete, start with `nextChecks`. Inspect the stated
-input, follow a frontier with its exact locator, or verify a dynamic binding.
-If no local cause is located, cross-check the selected symbol's references
-and tests in source before narrowing the change. Workspace-wide unresolved
-counts do not identify which callers of the selected symbol are missing.
-
-After an incremental refresh of a working-tree edit, use
-`workflow: {"kind":"summary","changed":true}` with the changed file paths
-to scope the analysis to mapped current declarations. Unmapped changes
-fall back to the whole file. A baseline review flag means the current
-generation cannot account for removed lines or declarations by itself.
-Review the original change and use the two-commit review when both
-revisions are available. The CLI equivalents are
-`atlas diagnose "<locator>" --summary` and
-`atlas diagnose "<path>" --summary --changed`.
-
-After a fresh compatible status, call the existing `atlas_impact` tool with `workflow: {"kind":"diagnose"}` with one to four locators in `paths`. One locator returns the diagnosis directly. A batch returns ordered `reports` from a single generation and freshness check. Supply an exact symbol, a route URL, an indexed file and line, a stack trace or description. Inspect candidates when selection is ambiguous. Each proposed test includes the indexed relation chain and its evidence. Use direct and indirect counts to plan the change. Check distinct incoming call sites, the traversal frontier and paths with input gaps before making a coverage claim. The status input-coverage summary groups skipped files and extraction errors, with bounded examples. For semantic search over exported symbols, use the existing optional Needle scope separately.
-
-For more consumers, tests and blocked edges of a diagnosis, repeat the same
-locator and bounds with `workflow.cursor` set to `impact.page.nextCursor`
-(CLI `--cursor`). Each test includes its evidence chain. Once the display pages
-are exhausted, inspect a frontier edge and diagnose its `next` entity ID to
-explore beyond the original depth or node limit. Keep the original chain and
-generation when reporting that continuation.
-
-For a change to a callable signature, request `atlas_impact` with one locator and
-`workflow: {"kind":"files"}`, or use `atlas diagnose "<locator>" --files`.
-`workflow: {"kind":"files","compact":true}` preserves the file order,
-tests, verification priorities, and coverage gaps. Follow `nextCursor`
-with the same generation and options. Switch to the detailed inventory
-for evidence chains, SQL source mentions, or site inspection.
-This collects the affected source and test files within the traversal bounds in
-one pass. Start with the rows marked `verifyFirst`. They include confirmed
-direct dependencies such as SQL grants and the files on confirmed static
-test/call chains. The `isTest` flag identifies a test file. Other inventory rows
-can still be affected. If there is no confirmed first-read subset, `verificationStrategy: all_files` selects the entire inventory. Follow `impact.page.nextCursor` if present. Use the
-detailed diagnosis to inspect a chain or continue beyond `totalFrontier`.
-Static test links can come from imports and mocks. A direct HTTP selection
-can return `verificationStrategy: direct_http_contract` and prioritize files
-marked `httpContractTest: true`, independently of a confirmed static call
-chain. Check those tests as source contracts. Execution evidence requires a
-matching observed run.
-
-When a specific change has open sites, set `workflow.inspect` to `sites`
-for file and line evidence or `deep` for bounded TypeScript and Kotlin
-source inspection. Pass exact indexed helper paths in `workflow.inspectFiles`.
-Continue a truncated site report with `siteAnalysis.nextSiteOffset` as
-`workflow.inspectSiteOffset`. See [selected-site diagnostics](references/selected-site-diagnostics.md)
-for request examples and evidence interpretation.
-
-On servers advertising `summary.intent`, start a signature change with
-`workflow: {"kind":"summary","intent":"signature"}`. Inspect the witness and
-its certainty for each first-read location. A witness shows at most three steps
-and reports the full hop count. Request `includeExcerpt:true` for one current
-source line at each location. A file path can enter its own declarations via
-an indexed containment step in a forward `atlas_path`. Include `contains`
-when supplying an allow-list for such a path.
-
-Use `coverage.examinedScope` to locate traversal stops and outgoing dynamic or
-external boundaries among the entities reached. Those boundary counts cannot
-assign unbound incoming calls to a specific target. Preserve the generation's
-completeness verdict. After editing and refreshing, pass the saved pre-edit
-summary's `generation` as `summary.baselineGeneration` with the same exact
-locators and traversal bounds. Omit `changed:true` for this comparison. Add
-the intended edit targets as `summary.plannedFiles` to check the admitted
-workspace inputs against that generation. Pre-existing unchanged edits do
-not count. Review the dependency delta and `verifyAgain` even for files
-whose text is unchanged. For one locator, follow `verifyAgain.nextCursor` as
-`summary.verificationCursor`. A `baseline_graph` row identifies former
-evidence. Use Git or saved source to verify deleted content. If the baseline
-generation is unavailable, state that and use the appropriate Git diff.
-A suggested review file can legitimately need no edit.
-
-When a reached fixed HTTP route has a suspected external caller, repeat the
-summary with `incomingHttp:true`. Inspect the matching method, address,
-location and unresolved origin in `coverage.incomingHttp`. Read
-`unexaminedFiles` and preserve the separate graph inventory. To reconcile a
-test run with a change, pass `testResults: {generation, files}` containing
-exact test paths and `passed`, `failed` or `skipped` runner outcomes for that
-generation. Review `testVerification` alongside `nextChecks` and
-`verifyAgain`.
+For symbol discovery, graph diagnosis, signature changes, verification
+pagination or site inspection, use the [diagnosis guide](references/diagnostic-workflows.md).
+Before editing keep the exact pre-edit generation, planned files and bounds.
+After refreshing compare the same locators with `summary.baselineGeneration`,
+`plannedFiles` and unchanged bounds. Omit `changed:true` in this comparison.
+Use `verificationCursor` for `verifyAgain` and reconcile actual `testResults`
+against the exact generation. Verify deletions in Git. For incomplete results
+check the frontier, skipped inputs, open edges and any additional test rows.
 
 ### Reuse verified source across tasks
 
-After fresh status and an exact locator, use
+Use the combined target page first. For other selections or later pages use
 `atlas_impact` with `workflow: {"kind":"context","compact":true}` for
 questions about which sites are affected. Add `includeSources:true` for
 the files whose behavior or source evidence needs inspection. Supply up
@@ -362,7 +284,7 @@ inventory when discovering additional affected files. Context groups
 equivalent facts by file, keeps each site in the fact's `sites` list, and
 merges overlapping source ranges. A site with `reusedRange` supplies
 previously acknowledged source evidence. Check each other available site
-against the returned source. After checking the whole page, confirm
+against the returned source. With retention permission, after checking the whole page, confirm
 its `pageProof` with `atlas_refresh` using
 `contextCheck: {generation, target, files, cursor, pageProof}`.
 Use the response's `snapshotId` for `generation`, and the same exact
@@ -387,19 +309,7 @@ of unresolved relations describes index coverage. Measure the workflow against
 known affected files and tests, missed dependencies, files opened and elapsed
 time on representative changes.
 
-When a test reads the exact source file of a selected symbol or route and is
-missing from its impact report, inspect the test and the target. On a server
-whose `atlas_refresh` input lists `sourceLink`, supply `sourceLink` with
-`generation` from fresh `atlas_status`, `testPath`, `target`, and optionally
-`readLine`. Keep the same worktree and profiles. This checks the indexed file
-read and stores the result in Atlas state. `unverified` adds no relationship.
-Requery `atlas_impact` or `atlas_path` to inspect the retained `may` test link
-and its source location. The link applies to the source file and can guide
-test selection. Changes to the test or target file require fresh verification.
-
-For a committed change use `workflow: {"kind":"review"}` with two full Git commit IDs in `paths`, oldest first. Review both sides, including the consumers of removed code. On a cold query Atlas reads each exact revision in private temporary storage under the Atlas state home. The report identifies whole-file fallbacks, bounds and the source of each side. The CLI equivalents are `atlas diagnose "<locator>" ["<locator>" ...]` and `atlas review <base-sha> <head-sha>`.
-
-For release evidence, use `workflow: {"kind":"release","environment":"TEST","deployment":"<deployment>","stages":["capture","finalize","publish"]}`. Supply `paths: ["release"]` and attach the optional signed envelope in `workflow.evidence`. The operator configures `IMPACT_ATLAS_RELEASE_PUBLIC_KEY` with the trusted observer's Ed25519 SPKI PEM. The envelope has base64url `payload` and `signature`. The signed UTF-8 JSON payload contains `version: 1`, `projectId`, full `revision`, `environment`, `deployment` and `observations`. An observation includes `check`, `result` (pass/fail), UTC `observedAt`, `source` and an optional `correlationId`. Built-in prerequisites cover schema, migrations, configuration and client versions. For an execution trace each requested stage must occur in order in the same correlation within the validity window. Use the longest correlated prefix and the next missing stage to locate the break. Distinguish unverified prerequisites from failed checks. The CLI equivalent is `atlas release <environment> <deployment> <receipt.json> [stage ...]`. An operator may instead pin the SHA-256 of the exact payload bytes with `IMPACT_ATLAS_RELEASE_RECEIPT_SHA256`. The CLI accepts raw JSON in this mode. Unattested local readbacks expose only their digest, recorded time and top-level field names for inspection. For a service with different prerequisites supply `workflow.requirements` or `atlas release --require check1,check2`. No workflow applies migrations or deploys code.
+For source links, two-commit review or release evidence, read the [evidence guide](references/special-evidence.md).
 
 ## Workspace calibration
 

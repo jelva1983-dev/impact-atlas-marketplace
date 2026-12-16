@@ -1,0 +1,13 @@
+When a test reads the exact source file of a selected symbol or route and is
+missing from its impact report, inspect the test and the target. On a server
+whose `atlas_refresh` input lists `sourceLink`, supply `sourceLink` with
+`generation` from fresh `atlas_status`, `testPath`, `target`, and optionally
+`readLine`. Keep the same worktree and profiles. This checks the indexed file
+read and stores the result in Atlas state. `unverified` adds no relationship.
+Requery `atlas_impact` or `atlas_path` to inspect the retained `may` test link
+and its source location. The link applies to the source file and can guide
+test selection. Changes to the test or target file require fresh verification.
+
+For a committed change use `workflow: {"kind":"review"}` with two full Git commit IDs in `paths`, oldest first. Review both sides, including the consumers of removed code. On a cold query Atlas reads each exact revision in private temporary storage under the Atlas state home. The report identifies whole-file fallbacks, bounds and the source of each side. The CLI equivalents are `atlas diagnose "<locator>" ["<locator>" ...]` and `atlas review <base-sha> <head-sha>`.
+
+For release evidence, use `workflow: {"kind":"release","environment":"TEST","deployment":"<deployment>","stages":["capture","finalize","publish"]}`. Supply `paths: ["release"]` and attach the optional signed envelope in `workflow.evidence`. The operator configures `IMPACT_ATLAS_RELEASE_PUBLIC_KEY` with the trusted observer's Ed25519 SPKI PEM. The envelope has base64url `payload` and `signature`. The signed UTF-8 JSON payload contains `version: 1`, `projectId`, full `revision`, `environment`, `deployment` and `observations`. An observation includes `check`, `result` (pass/fail), UTC `observedAt`, `source` and an optional `correlationId`. Built-in prerequisites cover schema, migrations, configuration and client versions. For an execution trace each requested stage must occur in order in the same correlation within the validity window. Use the longest correlated prefix and the next missing stage to locate the break. Distinguish unverified prerequisites from failed checks. The CLI equivalent is `atlas release <environment> <deployment> <receipt.json> [stage ...]`. An operator may instead pin the SHA-256 of the exact payload bytes with `IMPACT_ATLAS_RELEASE_RECEIPT_SHA256`. The CLI accepts raw JSON in this mode. Unattested local readbacks expose only their digest, recorded time and top-level field names for inspection. For a service with different prerequisites supply `workflow.requirements` or `atlas release --require check1,check2`. No workflow applies migrations or deploys code.
