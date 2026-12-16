@@ -195,7 +195,7 @@ export function assigned(node: ts.Node): boolean {
     (parent.operator === ts.SyntaxKind.PlusPlusToken || parent.operator === ts.SyntaxKind.MinusMinusToken);
 }
 
-function directCalls(checker: ts.TypeChecker, factory: Factory): DirectCalls | undefined {
+export function directCalls(checker: ts.TypeChecker, factory: Factory): DirectCalls | undefined {
   let name: ts.Identifier | undefined;
   let statement: ts.Statement;
   if (ts.isFunctionDeclaration(factory)) {

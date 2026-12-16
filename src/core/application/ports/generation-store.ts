@@ -25,7 +25,7 @@ export interface GenerationLookup {
 }
 
 export type GenerationStatus = Pick<AtlasIndex, "scope" | "completeness" | "workspace" | "statistics" |
-  "calibrationSummary" | "relationDiagnostics" | "relationDiagnosticAvailability"> & {
+  "calibrationSummary" | "relationSites" | "relationDiagnostics" | "relationDiagnosticAvailability"> & {
   readonly snapshotId: SnapshotId;
   readonly catalogGraphCurrent: boolean;
 };

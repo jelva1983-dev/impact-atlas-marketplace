@@ -553,6 +553,13 @@ describe("Impact Atlas MCP server", () => {
         example:"worker.py", cause:"other", reason:expect.stringMatching(/^Static python scan only/)
       })])}}});
     const generation = (refresh.data as {snapshotId:string}).snapshotId;
+    const request = {snapshotId:generation, path:"driver.ts",limit:1};
+    expect(await call("atlas_status",{compact:true,functionPage:request})).toMatchObject({
+      ok:true,data:{functionPage:{entries:[{name:"send",path:"driver.ts"}]}}});
+    expect(await call("atlas_status",{compact:true,relationPage:request})).toMatchObject({
+      ok:true,data:{relationSummary:{located:expect.any(Number)}, relationPage:{snapshotId:generation,
+        entries:[{line:2,path:"driver.ts",reason:"TS_CALL_TARGET_ABSENT"}]}}});
+    expect(await call("atlas_status",{compact:true,relationPage:{...request,snapshotId:"other"}})).toMatchObject({ok:false});
     const start = use.indexOf("p.receive()")+1;
     const pair = {site:{path:"driver.ts",startLine:2,startColumn:start,endLine:2,endColumn:start+11},
       target:{path:"adapter.ts",startLine:1,startColumn:1,endLine:1,endColumn:targetText.length+1}};

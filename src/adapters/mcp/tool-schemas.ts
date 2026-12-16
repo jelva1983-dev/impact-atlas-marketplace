@@ -58,6 +58,13 @@ const contextFiles = contextFileList.min(1);
 
 export const atlasStatusInputSchema = z.object({
   ...workspaceInputShape,
+  relationPage: z.object({snapshotId:z.string().min(1), reason:z.string().min(1).max(128).optional(),
+    path:z.string().min(1).max(1024).optional(), callerId:z.string().regex(/^entity:[0-9a-f]{24}$/u).optional(),
+    offset:z.int().nonnegative().optional(), limit:z.int().min(1).max(50).optional()}).strict().optional()
+    .describe("Page unresolved sites on a fresh snapshot by exact reason, path or caller id. Offset starts at zero."),
+  functionPage: z.object({snapshotId:z.string().min(1), path:z.string().min(1).max(1024).optional(),
+    offset:z.int().nonnegative().optional(), limit:z.int().min(1).max(50).optional()}).strict().optional()
+    .describe("Inventory indexed function and method symbols and their incoming and outgoing call counts."),
   compact: z.boolean().optional().describe("Return totals and a few input examples instead of file inventories.")
 }).strict();
 
@@ -660,6 +667,13 @@ export const atlasStatusOutputSchema = resultSchema(
     indexed: z.boolean(),
     totals: z.object({ indexedFiles: z.int(), entities: z.int(), edges: z.int(),
       parseFailures: z.int(), skippedInputs: z.int() }).optional(),
+    relationSummary: z.object({located:z.int(), unlocated:z.int()}).optional(),
+    relationPage: z.object({snapshotId:z.string(),matched:z.int(),unlocated:z.int(),nextOffset:z.int().nullable(),
+      entries:z.array(z.object({producer:z.string(),reason:z.string(),path:z.string(),line:z.int(),column:z.int().optional(),
+        callerId:z.string().optional(),block:z.string().optional(),candidateIds:z.array(z.string())}))}).optional(),
+    functionPage: z.object({snapshotId:z.string(),indexedFunctions:z.int(),matched:z.int(),nextOffset:z.int().nullable(),
+      entries:z.array(z.object({id:z.string(),name:z.string(),path:z.string(),line:z.int().nullable(),kind:z.string(),
+        incoming:z.int(),possibleIncoming:z.int(),outgoing:z.int(),possibleOutgoing:z.int(),locatedOpen:z.int()}))}).optional(),
     inputCoverage: inputCoverageSchema.optional(),
     projectCoverage: projectCoverageSchema.optional(),
     testObservations: z.object({runs:z.int(),pairs:z.int()}).optional(),

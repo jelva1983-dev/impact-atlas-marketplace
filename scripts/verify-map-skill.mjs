@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { atlasImpactInputSchema, atlasRefreshInputSchema } from "../dist/adapters/mcp/tool-schemas.js";
+import { atlasStatusInputSchema, atlasImpactInputSchema, atlasRefreshInputSchema } from "../dist/adapters/mcp/tool-schemas.js";
 
 const root=fileURLToPath(new URL("../",import.meta.url));
 const skill=path.join(root,"src/plugins/impact-atlas/skills/impact-atlas");
@@ -20,6 +20,11 @@ for(const label of ["miniMap","mapCursor","contextCheck.mapProof","baselineGener
 for (const match of spec.matchAll(/\]\((references\/[^)]+\.md)\)/gu)) assert(files.includes(match[1]));
 const base={root,paths:["src/core/index.ts#example"]};
 const generation="snapshot:"+id;
+for(const option of ["relationPage","functionPage"]) {
+  const match=spec.match(new RegExp(option+" with\\s+(\\{[^}]+\\})","u"));
+  assert(match,"Missing status example for "+option);
+  atlasStatusInputSchema.parse({root,compact:true,[option]:JSON.parse(match[1].replace("<id>",generation))});
+}
 const combined=JSON.parse(spec.match(/workflow: (\{"kind":"summary","miniMap":"auto"[^}]*\})/u)?.[1]??"null");
 assert.equal(combined?.includeTargetContext,true);
 atlasImpactInputSchema.parse({...base,workflow:combined});

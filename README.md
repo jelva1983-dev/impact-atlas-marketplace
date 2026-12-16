@@ -5,7 +5,22 @@ routes, database objects, and tests. Ask which callers depend on a function,
 where to look before changing it, and which tests deserve another run.
 Each answer includes evidence and flags gaps that need a source check.
 
-## What changes in 0.5.0
+## What changes in 0.6.0
+
+Use the snapshot id from status to list function symbols, then select a caller
+or file to inspect unresolved dependencies.
+
+~~~sh
+atlas functions <snapshotId> --file src/service.ts
+atlas sites <snapshotId> --file src/service.ts
+atlas sites <snapshotId> 16 --reason TS_CALL_TARGET_ABSENT
+~~~
+
+MCP clients can ask for one functionPage or relationPage in atlas_status.
+Each result describes a single fresh generation. The [coverage guide](docs/input-coverage-and-test-traces.md)
+explains paging, possible targets and missing evidence.
+
+## Changes in 0.5.0
 
 A mini map now lists gaps on the target and returned paths. The status report
 separates input handling from surviving catalog evidence and explains the
@@ -16,7 +31,7 @@ recover more Kotlin class members in large tests.
 
 Maintainers can run `npm run self:check` after building to [analyze Atlas
 with Atlas](docs/self-development.md). CI compares the candidate with the
-stable v0.4.0 engine on the same checkout.
+stable v0.5.0 engine on the same checkout.
 
 ## Plan an edit with the mini map
 

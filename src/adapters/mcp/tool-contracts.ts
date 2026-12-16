@@ -1,3 +1,5 @@
+import type { sitePage, SiteRequest } from "../../core/application/relation-sites.js";
+import type { functionPage, FunctionRequest } from "../../core/application/function-page.js";
 import type { inputCoverage } from "../../core/application/input-coverage.js";
 import type { projectCoverage } from "../../core/application/project-coverage.js";
 import type { ChangeTestResults } from "../../core/application/change-test-results.js";
@@ -78,10 +80,15 @@ export interface AtlasWorkspaceInput {
 }
 
 export interface AtlasStatusInput extends AtlasWorkspaceInput {
+  readonly relationPage?: SiteRequest | undefined;
+  readonly functionPage?: FunctionRequest | undefined;
   readonly compact?: boolean | undefined;
 }
 
 export interface AtlasStatusData {
+  readonly relationSummary?: {located:number;unlocated:number};
+  readonly relationPage?: ReturnType<typeof sitePage>;
+  readonly functionPage?: ReturnType<typeof functionPage>;
   readonly totals?: { readonly indexedFiles: number; readonly entities: number; readonly edges: number;
     readonly parseFailures: number; readonly skippedInputs: number };
   readonly inputCoverage?: ReturnType<typeof inputCoverage>;

@@ -3,6 +3,8 @@
 import { createHash } from "node:crypto";
 import { impactAtlasVersion } from "../version.js";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { sitePage } from "../core/application/relation-sites.js";
+import { functionPage } from "../core/application/function-page.js";
 import { inputCoverage } from "../core/application/input-coverage.js";
 import { withTestTraces } from "../core/application/test-observations.js";
 import { diagnoseFiles, diagnoseLocators, summarizeImpact } from "../core/application/change-workflow.js";
@@ -48,6 +50,7 @@ interface CliArguments {
   readonly maxPaths: number;
   readonly direction: "forward" | "reverse";
   readonly full: boolean;
+  readonly pageFilters: {path?:string; reason?:string; callerId?:string};
   readonly cursor?: string;
   readonly files: boolean;
   readonly siteInspection?: "sites" | "deep";
@@ -100,6 +103,7 @@ function parseArguments(argv: readonly string[]): CliArguments {
   let maxDepth: number | undefined;
   let maxResults = 500;
   let maxNodes: number | undefined;
+  const pageFilters: {path?:string; reason?:string; callerId?:string} = {};
   let cursor: string | undefined;
   let files = false;
   let summary = false;
@@ -169,6 +173,12 @@ function parseArguments(argv: readonly string[]): CliArguments {
       baselineGeneration = valueAfter(argv, index++, argument);
     } else if (argument === "--changed" && command === "diagnose") {
       changed = true;
+    } else if (argument === "--file" && ["sites","functions"].includes(command)) {
+      pageFilters.path = valueAfter(argv,index++,argument);
+    } else if (argument === "--reason" && command === "sites") {
+      pageFilters.reason = valueAfter(argv,index++,argument);
+    } else if (argument === "--caller" && command === "sites") {
+      pageFilters.callerId = valueAfter(argv,index++,argument);
     } else if (argument === "--cursor" && command === "diagnose") {
       cursor = valueAfter(argv,index++,argument);
     } else if (argument === "--require" && command === "release") {
@@ -216,6 +226,7 @@ function parseArguments(argv: readonly string[]): CliArguments {
     inspectFiles,
     ...(siteInspection === undefined ? {} : {siteInspection}),
     ...(inspectSiteOffset === undefined ? {} : {inspectSiteOffset}),
+    pageFilters,
     ...(cursor === undefined ? {} : {cursor}),
     ...(needleScope === undefined ? {} : { needleScope }),
     ...(requirements === undefined ? {} : {requirements}),
@@ -244,6 +255,8 @@ Usage:
   atlas doctor
   atlas index [--root <dir>] [--profiles <profile,...>] [--full]
   atlas daemon [--root <dir>] [--state <file>]
+  atlas sites <snapshotId> [offset] [--reason <code>] [--file <path>] [--caller <entityId>] [--root <dir>]
+  atlas functions <snapshotId> [offset] [--file <path>] [--root <dir>]
   atlas status [--root <dir>] [--profiles <profile,...>]
   atlas calibration [--root <dir>] [--profiles <single-profile>]
   atlas impact <path-or-entity> [...] [--direction forward|reverse] [--max-depth <n>] [--max-nodes <n>] [--max-paths <n>] [--max-results <n>]
@@ -542,6 +555,8 @@ async function main(): Promise<void> {
                 ? "compatible" : "incompatible",
               snapshotId: current.graph.snapshotId,
               scope: current.scope,
+              ...(current.relationSites ? {relationSummary: {located: current.relationSites.rows.length,
+                unlocated: current.relationSites.total - current.relationSites.rows.length}} : {}),
               inputCoverage: inputCoverage(current.scope,current.relationDiagnosticAvailability),
               testObservations: observationsActive ? store.testTraceTotals(current.graph.snapshotId) : {runs:0,pairs:0},
               completeness: current.completeness,
@@ -585,6 +600,15 @@ async function main(): Promise<void> {
     }
     if (!isCompatibleBuiltInGeneration(current, relationDiagnosticMode)) {
       throw new Error("The stored generation is incompatible with this analyzer. Run atlas index first.");
+    }
+    if (args.command === "functions" || args.command === "sites") {
+      if (current.scope.overlayFreshness !== "fresh") throw new Error("The workspace changed. Run atlas index first.");
+      if (args.positional.length > 2) throw new Error("Expected snapshot id and optional offset.");
+      const request = {snapshotId: requiredReference(args.positional,0,"atlas " + args.command),
+        offset: Number(args.positional[1] ?? 0), ...args.pageFilters};
+      print(args.command === "functions" ? functionPage(current, request) :
+        sitePage(current.relationSites,current.graph.snapshotId,request));
+      return;
     }
     if (args.command === "diagnose") {
       if (current.scope.overlayFreshness !== "fresh") throw new Error("The workspace changed. Run atlas index first.");

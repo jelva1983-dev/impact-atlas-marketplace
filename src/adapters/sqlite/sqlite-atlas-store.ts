@@ -505,7 +505,8 @@ export class SqliteAtlasStore implements GenerationStore {
                 RELATION_DIAGNOSTIC_DISABLED_AVAILABILITY
             }
           : {}
-        : { relationDiagnostics: preparedRelationDiagnostics.summary }),
+        : { relationDiagnostics: preparedRelationDiagnostics.summary,
+            ...(index.relationSites ? {relationSites: index.relationSites} : {}) }),
       ...(index.calibrationSummary === undefined
         ? {}
         : { calibrationSummary: index.calibrationSummary }),

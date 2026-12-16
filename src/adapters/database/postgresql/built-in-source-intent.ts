@@ -1,3 +1,4 @@
+import { recordSite } from "../../../core/application/relation-sites.js";
 import { GENERATED_TYPES_DIAGNOSTIC_PRODUCER } from "../../../core/domain/relation-diagnostics.js";
 import { standaloneRoutineReferences, standaloneRoutineVersion } from "./standalone-routine-references.js";
 import {
@@ -660,6 +661,8 @@ export function prepareBuiltInSourceIntent(
         );
       }
       const { nextUnresolved, nextCoverage, nextDiagnostics, nextTruncated } = contributeNext();
+       for (const reduction of admittedReductions) for (const site of reduction.mechanicalSites ?? [])
+         recordSite(builder, POSTGRES_SOURCE_INTENT_DIAGNOSTIC_PRODUCER_ID, site.reason, site.location);
        const postgresRelationDiagnostics = admittedReductions.flatMap(
          (reduction) => reduction.relationDiagnostics
       );

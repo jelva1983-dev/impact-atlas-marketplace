@@ -1,3 +1,4 @@
+import { recordSite } from "./relation-sites.js";
 import type {
   ApplicationDatabaseReferenceAnalysis,
   UnboundApplicationDatabaseReferenceAnalysis
@@ -202,11 +203,15 @@ export function contributeApplicationDatabaseReferences(
         terminalState: reference.terminalState
       });
       if (profile === undefined) {
-        if (diagnosticReason !== undefined) recordUnknown(diagnosticReason);
+        if (diagnosticReason !== undefined) {
+          recordUnknown(diagnosticReason);
+          recordSite(builder, "supabase_application_database", diagnosticReason, reference.location);
+        }
         continue;
       }
       if (diagnosticReason !== undefined) {
         recordUnknown(diagnosticReason);
+        recordSite(builder, "supabase_application_database", diagnosticReason, reference.location);
       }
       const admittedProfile = profile;
       const query = builder.addEntity({

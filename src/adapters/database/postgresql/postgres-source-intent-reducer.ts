@@ -332,6 +332,7 @@ export interface PostgresSourceIntentReductionResult {
   readonly snapshot?: PostgresSourceIntentSnapshot;
   readonly coverage: readonly DatabaseCoverage[];
   readonly diagnostics: readonly DatabaseDiagnostic[];
+  readonly mechanicalSites?: readonly MechanicalSite[];
   readonly relationDiagnostics: readonly RelationDiagnosticAggregate[];
 }
 
@@ -428,6 +429,7 @@ interface MutableState {
   coverage: Map<CoverageSubject, CoverageStatus>;
   diagnostics: DatabaseDiagnostic[];
   sourceCatalogTransitions: Map<string, PostgresSourceCatalogTransition>;
+  mechanicalSites: MechanicalSite[];
   mechanicalReasonCounts: Map<PostgresSourceIntentMechanicalReason, number>;
   terminalDiagnostic?: DatabaseDiagnostic;
   operationCount: number;
@@ -1226,10 +1228,13 @@ function addDiagnostic(
   }
 }
 
+type MechanicalSite = {reason: PostgresSourceIntentMechanicalReason; location: NonNullable<Evidence["location"]>};
+
 function recordMechanicalReason(
   state: MutableState,
-  reason: PostgresSourceIntentMechanicalReason
+  reason: PostgresSourceIntentMechanicalReason, location: Evidence["location"]
 ): void {
+  if (location && state.mechanicalSites.length < 100_000) state.mechanicalSites.push({reason, location});
   const prior = state.mechanicalReasonCounts.get(reason) ?? 0;
   if (!Number.isSafeInteger(prior) || prior >= Number.MAX_SAFE_INTEGER) {
     throw new RangeError(
@@ -5682,7 +5687,7 @@ function applyColumn(
     degrade(state, ["source_intent.columns"], "failed");
     recordMechanicalReason(
       state,
-      "PG_SOURCE_COLUMN_PARENT_TABLE_ABSENT"
+      "PG_SOURCE_COLUMN_PARENT_TABLE_ABSENT", context.location
     );
     return false;
   }
@@ -6104,7 +6109,7 @@ function applyConstraint(
   if (operation.action === "add" && operation.constraintKind === "foreign_key" &&
       foreignKeyNamespaceUnresolved(state, operation.table, table)) {
     degrade(state, ["source_intent.constraints"]);
-    recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_NAMESPACE_UNRESOLVED");
+    recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_NAMESPACE_UNRESOLVED", context.location);
     addDiagnostic(state, limits, diagnostic("POSTGRES_SOURCE_FOREIGN_KEY_OWNER_NAMESPACE", "warning",
       "The source search path does not identify the table that owns this foreign key.", context.location));
     return true;
@@ -6118,7 +6123,7 @@ function applyConstraint(
     degrade(state, ["source_intent.constraints"], "failed");
     recordMechanicalReason(
       state,
-      "PG_SOURCE_CONSTRAINT_PARENT_TABLE_ABSENT"
+      "PG_SOURCE_CONSTRAINT_PARENT_TABLE_ABSENT", context.location
     );
     return false;
   }
@@ -6227,7 +6232,7 @@ function applyConstraint(
     if (!ownerColumnsKnown) {
       fact.attributes.ownerColumnBindingUnresolved = true;
       degrade(state, ["source_intent.constraints"]);
-      recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_CATALOG_BINDING_UNRESOLVED");
+      recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_CATALOG_BINDING_UNRESOLVED", context.location);
       addDiagnostic(state, limits, diagnostic("POSTGRES_SOURCE_FOREIGN_KEY_OWNER_COLUMNS", "warning",
         "The foreign key names owner columns whose declarations are unproved at this statement.", context.location));
     }
@@ -6242,7 +6247,7 @@ function applyConstraint(
       if (referenced === undefined ||
           foreignKeyNamespaceUnresolved(state, operation.referencedTable, referenced)) {
         degrade(state, ["source_intent.constraints"]);
-        recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_NAMESPACE_UNRESOLVED");
+        recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_NAMESPACE_UNRESOLVED", context.location);
         addDiagnostic(state, limits, diagnostic("POSTGRES_SOURCE_FOREIGN_KEY_TARGET_NAMESPACE", "warning",
           "The source search path does not identify the table referenced by this foreign key.", context.location));
         return putFact(state, limits, fact);
@@ -6254,7 +6259,7 @@ function applyConstraint(
       if (referencedParent?.kind !== "table") {
         fact.attributes.referencedTableBindingUnresolved = true;
         degrade(state, ["source_intent.constraints"]);
-        recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_CATALOG_BINDING_UNRESOLVED");
+        recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_CATALOG_BINDING_UNRESOLVED", context.location);
         addDiagnostic(state, limits, diagnostic("POSTGRES_SOURCE_FOREIGN_KEY_TARGET_BINDING", "warning",
           "The referenced table has no proven catalog declaration at this statement.", context.location));
       } else {
@@ -6268,7 +6273,7 @@ function applyConstraint(
         } else {
           fact.attributes.referencedColumnBindingUnresolved = true;
           degrade(state, ["source_intent.constraints"]);
-          recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_CATALOG_BINDING_UNRESOLVED");
+          recordMechanicalReason(state, "PG_SOURCE_CONSTRAINT_CATALOG_BINDING_UNRESOLVED", context.location);
           addDiagnostic(state, limits, diagnostic("POSTGRES_SOURCE_FOREIGN_KEY_TARGET_COLUMNS", "warning",
             "The referenced column list or implicit primary key is unproved at this statement.", context.location));
         }
@@ -6411,7 +6416,7 @@ function applyIndex(
       degrade(state, ["source_intent.indexes"], "failed");
       recordMechanicalReason(
         state,
-        "PG_SOURCE_INDEX_PARENT_TABLE_ABSENT"
+        "PG_SOURCE_INDEX_PARENT_TABLE_ABSENT", context.location
       );
       return false;
     }
@@ -7352,7 +7357,7 @@ function applyTrigger(
     degrade(state, ["source_intent.triggers"], "failed");
     recordMechanicalReason(
       state,
-      "PG_SOURCE_TRIGGER_PARENT_TABLE_ABSENT"
+      "PG_SOURCE_TRIGGER_PARENT_TABLE_ABSENT", context.location
     );
     return false;
   }
@@ -8454,7 +8459,7 @@ function applyOwnership(
     ));
     recordMechanicalReason(
       state,
-      "PG_SOURCE_OWNERSHIP_TARGET_ABSENT"
+      "PG_SOURCE_OWNERSHIP_TARGET_ABSENT", context.location
     );
     return false;
   }
@@ -8526,7 +8531,7 @@ function applyRls(
     managedSupabaseRelation(state, table, context, limits);
   if (existing === undefined) {
     degrade(state, ["source_intent.rls"], "failed");
-    recordMechanicalReason(state, "PG_SOURCE_RLS_TABLE_ABSENT");
+    recordMechanicalReason(state, "PG_SOURCE_RLS_TABLE_ABSENT", context.location);
     return false;
   }
   if (existing.kind === "relation_frontier") {
@@ -8585,7 +8590,7 @@ function applyPolicy(
       return true;
     }
     degrade(state, ["source_intent.policies"], "failed");
-    recordMechanicalReason(state, "PG_SOURCE_POLICY_TABLE_ABSENT");
+    recordMechanicalReason(state, "PG_SOURCE_POLICY_TABLE_ABSENT", context.location);
     return false;
   }
   if (parent.kind === "relation_frontier") degrade(state, ["source_intent.policies"]);
@@ -9011,6 +9016,7 @@ function initializeState(
           structuredClone(transition)
         ])
       ),
+      mechanicalSites: [],
       mechanicalReasonCounts: new Map(),
       operationCount: prior.operationCount,
       truncated: false,
@@ -9072,6 +9078,7 @@ function initializeState(
     ),
     diagnostics: [],
     sourceCatalogTransitions: new Map(),
+    mechanicalSites: [],
     mechanicalReasonCounts: new Map(),
     operationCount: 0,
     truncated: false,
@@ -10494,6 +10501,7 @@ export function reduceSupabaseSourceIntent(
     snapshot,
     coverage,
     diagnostics,
+    mechanicalSites: state.mechanicalSites,
     relationDiagnostics
   });
 }

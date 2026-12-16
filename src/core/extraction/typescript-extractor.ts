@@ -30,7 +30,7 @@ import { binaryRuntimeFamily, createRuntimeMemberResolver, runtimeArrayMethods }
 import { assigned, bindingAt, constInitializer, localConstInitializedBeforeUse, objectMember, visitBounded } from "./typescript-callable-values.js";
 
 export const TYPESCRIPT_EXTRACTOR_ID = "typescript-ast";
-export const TYPESCRIPT_EXTRACTOR_VERSION = "0.37.0";
+export const TYPESCRIPT_EXTRACTOR_VERSION = "0.38.0";
 export const TYPESCRIPT_EXTRACTOR_DIAGNOSTIC_PRODUCER_VERSION = "2";
 export const TYPESCRIPT_PARSER_VERSION = ts.version;
 
@@ -115,6 +115,7 @@ export interface DeclarationFact {
     readonly constructorAssignment?: true;
   };
   readonly enumOwner?: string;
+  readonly functionValue?: true;
   readonly returnedObjectMethod?: true;
 }
 
@@ -204,6 +205,7 @@ export interface TypeScriptFileFacts {
   readonly staticFileReads: readonly StaticFileReadFact[];
   readonly parseFailures: readonly ParseFailure[];
   readonly unknownRelations: number;
+  readonly unresolvedSyntax?: readonly {reason: RelationDiagnosticPrimaryReason; location: SourceLocation}[];
   readonly unknownRelationDiagnostics:
     readonly RelationDiagnosticAggregate[];
 }
@@ -905,11 +907,13 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
   const calls: CallFact[] = [];
   const unmodeledMemberCalls: CallFact[] = [];
   const staticFileReads: StaticFileReadFact[] = [];
+  const unresolvedSyntax: {reason: RelationDiagnosticPrimaryReason; location: SourceLocation}[] = [];
   let unknownRelations = 0;
   const diagnosticCounts = new Map<RelationDiagnosticPrimaryReason, number>();
   const recordUnknown = (
-    primaryReason: RelationDiagnosticPrimaryReason
+    primaryReason: RelationDiagnosticPrimaryReason, node?: ts.Node
   ): void => {
+    if (node && unresolvedSyntax.length < 4096) unresolvedSyntax.push({reason: primaryReason, location: sourceLocation(sourceFile, node)});
     unknownRelations += 1;
     diagnosticCounts.set(
       primaryReason,
@@ -928,10 +932,14 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
     enumOwner?: string,
     returnedObjectMethod = false
   ): void => {
+    const init = declarationOwner && ts.isVariableDeclaration(declarationOwner) &&
+      ts.isIdentifier(declarationOwner.name) && declarationOwner.initializer
+      ? unwrapExpression(declarationOwner.initializer) : undefined;
     pendingDeclarations.push({
       fact: {
         name,
         declarationKind,
+        ...(init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) ? {functionValue: true as const} : {}),
         exportedNames: exportedNamesFor(node, name),
         location: sourceLocation(sourceFile, node),
         ...(hasNonCallableInitializer(node, checker) ? { nonCallable: true } : {}),
@@ -1132,7 +1140,7 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
         ? statement.moduleSpecifier.text
         : undefined;
       if (moduleSpecifier === undefined) {
-        recordUnknown("TS_EXTRACT_IMPORT_SPECIFIER_NONLITERAL");
+        recordUnknown("TS_EXTRACT_IMPORT_SPECIFIER_NONLITERAL", statement);
         continue;
       }
 
@@ -1193,7 +1201,7 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
             typeOnly: statement.isTypeOnly
           });
         } else {
-          recordUnknown("TS_EXTRACT_EXPORT_TARGET_NONLITERAL");
+          recordUnknown("TS_EXTRACT_EXPORT_TARGET_NONLITERAL", statement);
         }
         continue;
       }
@@ -4297,7 +4305,7 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
             ...(profileConstraint === undefined ? {} : { profileConstraint })
           });
         } else {
-          recordUnknown("TS_EXTRACT_DYNAMIC_IMPORT_ARGUMENT_NONLITERAL");
+          recordUnknown("TS_EXTRACT_DYNAMIC_IMPORT_ARGUMENT_NONLITERAL", node);
         }
       } else if (isKnownRequire(node)) {
         const argument = node.arguments[0];
@@ -4316,7 +4324,7 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
               : { profileConstraint })
           });
         } else {
-          recordUnknown("TS_EXTRACT_REQUIRE_ARGUMENT_NONLITERAL");
+          recordUnknown("TS_EXTRACT_REQUIRE_ARGUMENT_NONLITERAL", node);
         }
       } else {
         const computed = computedImportTargets(checker, node, input.path);
@@ -4444,7 +4452,7 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
         recordReference(callee, nextCaller, "calls", true, node,
           anonymous === undefined ? undefined : { calleeName: anonymous });
       } else {
-        recordUnknown("TS_EXTRACT_NEW_CALLEE_UNSUPPORTED");
+        recordUnknown("TS_EXTRACT_NEW_CALLEE_UNSUPPORTED", node);
       }
     } else if (
       ts.isBinaryExpression(node) &&
@@ -4458,7 +4466,7 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
           (node.left.expression.text === "module" ||
             node.left.expression.text === "exports")))
     ) {
-      if (!admittedCommonJs.has(node)) recordUnknown("TS_EXTRACT_COMMONJS_EXPORT_ASSIGNMENT");
+      if (!admittedCommonJs.has(node)) recordUnknown("TS_EXTRACT_COMMONJS_EXPORT_ASSIGNMENT", node);
     } else if (ts.isBindingElement(node)) {
       if (bindingPropertyKey(node)) bindingReads.push({node, caller: nextCaller});
     } else if (
@@ -4567,6 +4575,7 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
     staticFileReads,
     parseFailures,
     unknownRelations,
+    ...(unresolvedSyntax.length ? {unresolvedSyntax} : {}),
     unknownRelationDiagnostics: Object.freeze(
       [...diagnosticCounts]
         .map(([primaryReason, count]) => Object.freeze({

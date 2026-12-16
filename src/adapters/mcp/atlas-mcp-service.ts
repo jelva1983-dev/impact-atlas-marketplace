@@ -1,3 +1,5 @@
+import { sitePage } from "../../core/application/relation-sites.js";
+import { functionPage } from "../../core/application/function-page.js";
 import { inputCoverage } from "../../core/application/input-coverage.js";
 import { readImpactBaseline } from "../../core/application/change-impact-comparison.js";
 import type { ContextCheck } from "../../core/application/verified-context.js";
@@ -293,6 +295,15 @@ export class AtlasMcpService {
     }) : boundedReceiptScope(current.scope);
     const counts = inputCoverage(current.scope,current.relationDiagnosticAvailability);
     const compatible = current.catalogGraphCurrent && isCompatibleBuiltInMetadata(current, this.#relationDiagnosticMode);
+    const request = input.relationPage ?? input.functionPage;
+    if (input.relationPage && input.functionPage) throw atlasMcpError("INVALID_ARGUMENT", "Select one inventory per page.");
+    if (request && (!compatible || request.snapshotId !== current.snapshotId || current.scope.overlayFreshness !== "fresh"))
+      throw atlasMcpError("STALE_WORKSPACE", "Select the current compatible fresh generation before paging.", true);
+    if (input.relationPage && !current.relationSites)
+      throw atlasMcpError("INVALID_ARGUMENT", "No relation sites in this generation.");
+    const inventory = input.functionPage ? this.#readCurrent(resolved) : undefined;
+    if (inventory && (inventory.graph.snapshotId !== current.snapshotId || inventory.scope.overlayFreshness !== "fresh"))
+      throw atlasMcpError("STALE_WORKSPACE", "Generation changed while loading functions.", true);
     const completeness = input.compact ? {
       ...current.completeness,
       blockingReasons: [...new Map(current.completeness.blockingReasons.map(reason => [reason.code, reason])).values()],
@@ -300,6 +311,10 @@ export class AtlasMcpService {
     } : scope === current.scope ? current.completeness : evaluateCompleteness(scope);
     return this.#bounded({
       indexed: true,
+      ...(current.relationSites ? {relationSummary: {located: current.relationSites.rows.length,
+        unlocated: current.relationSites.total - current.relationSites.rows.length}} : {}),
+      ...(input.relationPage ? {relationPage: sitePage(current.relationSites, current.snapshotId, input.relationPage)} : {}),
+      ...(inventory && input.functionPage ? {functionPage: functionPage(inventory, input.functionPage)} : {}),
       inputCoverage: counts,
       projectCoverage: projectCoverage(workspace, {
         snapshotId: current.snapshotId, scope: current.scope, indexedFiles: current.statistics.indexedFiles

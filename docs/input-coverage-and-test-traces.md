@@ -229,3 +229,66 @@ possible edge can still have an open runtime target. Check the remaining
 count after the first 40 reasons. `miniMap.inputGaps` covers the target and
 reported paths with eight local examples. The workspace total and truncation
 flag still apply. The selected profile and overlay must match the change.
+
+## Inspecting unresolved dependencies and indexed functions since 0.6.0
+
+Start with compact `atlas_status` on the exact authorized root. Check the
+worktree, profiles, compatibility, freshness and snapshot. An installed plugin
+and the server in memory can differ. The new extractor and graph identities
+require a fresh generation in separate state for a comparison.
+
+### Unresolved attempts
+
+Request `relationPage` on `atlas_status` with that snapshot. For example,
+
+~~~json
+{"compact":true,"root":"<authorized root>","relationPage":{"snapshotId":"<id>","path":"src/service.ts","offset":0,"limit":16}}
+~~~
+
+Filter by exact repo-relative path, reason code or caller entity id. The CLI
+equivalent is `atlas sites <id> 0 --file src/service.ts`. Preserve the same
+snapshot and filters and use nextOffset until null. A stale snapshot requires
+a new status check. Use column when present. Source coordinates are one-based.
+No source text, SQL literals or argument values are included in site rows.
+Anonymous summaries keep their existing bounds and format. The separate
+local inventory is emitted only with diagnostics enabled and admits at most
+100,000 rows and 20 MiB of row data. A file can retain at most 4,096 syntax
+locations outside unsupported calls. Unknown paths or missing locations
+contribute to the global unlocated total. A filtered page cannot count those
+by file. Several attempts can come from the same line.
+
+Use callerId and up to eight candidateIds with explain or path on the same
+generation. A partial set is a lead. A package or runtime target does not
+prove execution inside a particular application function. For a database
+object or file-level construct there may be no executable caller. The block
+field, when available, describes why the checker stopped. Candidate ids may
+be empty when there is no supportable target. Unknown runtime dispatch, open
+arguments and conditional statements remain open. Local gaps in the mini map
+include attempts along the selected paths. Use the site page to continue
+beyond its eight examples.
+
+### Function inventory
+
+Use `functionPage` with snapshotId, optional exact path, offset and limit.
+The CLI equivalent is `atlas functions <id> 0 --file src/service.ts`.
+Both inventories default to 16 entries per page and accept limits 1 to 50
+over MCP. Request one inventory at a time. Function pages count indexed
+function and method symbols, including recognized arrow bindings and JVM
+declarations. Overloads can share a symbol. Anonymous expressions without
+a symbol, scripts with no supported extractor and dynamic code can be absent.
+The inventory counts incoming and outgoing graph edges separately for
+confirmed and possible calls. locatedOpen counts only rows with a matching
+caller id. No incoming calls does not establish that a function is unused.
+Inspect the entry point, use atlas_impact to select consumers and tests and
+verify the exact source before editing.
+
+### Interpreting changes
+
+A direct callback must be passed to a local helper whose parameter uses
+can be enumerated. Forwarding, reassignment, missing arguments or ambiguous
+returns leave that proof open. Factory and parameter traversal is bounded.
+Only a common eligible target can close a static dependency attempt. The
+resulting edge remains a possible call. Compare old and new multisets of
+sites on identical inputs. Count newly covered attempts, newly introduced
+gaps, changed reasons and new call evidence separately. A net delta cannot
+by itself prove improved accuracy or reduction in software defects.

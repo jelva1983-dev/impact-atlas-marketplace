@@ -1,3 +1,4 @@
+import { validateSites } from "../../core/application/relation-sites.js";
 import type {
   DependencyEdge,
   GraphEntity,
@@ -27,6 +28,7 @@ export interface StoredIndexMetadata {
   readonly workspace: AtlasIndex["workspace"];
   readonly statistics: AtlasIndex["statistics"];
   readonly calibrationSummary?: CalibrationStatusSummary;
+  readonly relationSites?: NonNullable<AtlasIndex["relationSites"]>;
   readonly relationDiagnostics?: FinalizedRelationDiagnostics;
   readonly relationDiagnosticAvailability: RelationDiagnosticAvailability;
 }
@@ -217,6 +219,8 @@ export function decodeMetadata(
     ...(relationDiagnostics !== undefined
       ? {
           relationDiagnostics,
+          ...(parsed.relationSites === undefined ? {} : {relationSites: validateSites(parsed.relationSites,
+            relationDiagnostics.summary.primaryReasonTotals, new Set((parsed.workspace as unknown as AtlasIndex["workspace"]).inputs.map(i => i.path))) }),
           relationDiagnosticAvailability: {
             state: "available" as const,
             summary: relationDiagnostics.summary

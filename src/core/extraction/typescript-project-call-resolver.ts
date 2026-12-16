@@ -1,3 +1,4 @@
+import { createReceiverFlow } from "./typescript-receiver-flow.js";
 import path from "node:path";
 import ts from "typescript";
 import type { SourceLocation } from "../domain/index.js";
@@ -55,7 +56,7 @@ interface ProjectCallResolution {
   readonly complete: boolean;
   readonly nonSqlDispatch?: true;
   readonly origin?: "computed-import" | "array" | "local" | "argument" | "local-method-argument" |
-    "react-context" | "jest-fixture" | "bound" | "wasm-table" | "wasm-export" | "factory-runtime" | "external-receiver";
+    "react-context" | "jest-fixture" | "bound" | "wasm-table" | "wasm-export" | "factory-runtime" | "external-receiver" | "receiver-flow";
 }
 
 function completeResolution(...targets: ProjectCallTarget[]): ProjectCallResolution {
@@ -781,6 +782,7 @@ export function createTypeScriptProjectCallResolver(
     return candidates?.length === 1 ? candidates[0] : undefined;
   };
 
+  const receiverFlow = createReceiverFlow();
   const resolveLocalArray = createLocalArrayCallResolver();
   const symbolKeyedMethods = new Set([...factsByPath.values()].filter(file =>
     file.declarations.some(declaration => declaration.classMember?.computedSymbol)).map(file => file.path));
@@ -1402,8 +1404,16 @@ export function createTypeScriptProjectCallResolver(
           const target = accepted({ kind: "runtime", packageName: "runtime:webassembly" });
           const wasm = target === undefined ? undefined : resolveWasmCallable(checker, callee);
           if (wasm === undefined || target === undefined) {
-            if (local || bound || call.receiverMemberModified || call.bindingReassigned) return local;
-            return externalReceiver(checker, callee);
+            if (bound || call.receiverMemberModified || call.bindingReassigned ||
+                (local && local.origin !== "local")) return local;
+            const remote = local ?? externalReceiver(checker, callee);
+            if ((!local && remote) || !member || call.inferredCallable || call.runtimeIterationModified ||
+                call.factoryRuntimeCandidate || call.boundInvocationCandidate) return remote;
+            const via = receiverFlow(checker, member.object, member.name);
+            if (!via) return local;
+            const matches = via.map(decl => accepted(targetOf(decl, false, true)));
+            const single = commonTarget([...matches, ...(local?.targets ?? [])]);
+            return single ? {targets: [single], complete: true, origin: "receiver-flow"} : local;
           }
           const binary: ProjectCallTarget | undefined = wasm.module === undefined || wasm.exportName === undefined
             ? undefined : {

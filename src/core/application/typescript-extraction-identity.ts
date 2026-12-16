@@ -15,8 +15,8 @@ import {
   type WorkspaceInput
 } from "../workspace/git-workspace.js";
 
-export const TYPESCRIPT_FACT_CACHE_SCHEMA_VERSION = "3";
-export const TYPESCRIPT_GRAPH_SCHEMA_VERSION = "5";
+export const TYPESCRIPT_FACT_CACHE_SCHEMA_VERSION = "4";
+export const TYPESCRIPT_GRAPH_SCHEMA_VERSION = "6";
 
 /** Compiler declarations are a graph input. AST facts do not depend on them. */
 export function verifiedTypeScriptLibraryVersion(): string {

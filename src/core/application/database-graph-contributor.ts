@@ -1,3 +1,4 @@
+import { recordSite } from "./relation-sites.js";
 import {
   canonicalDatabaseJson,
   type DatabaseCatalog,
@@ -280,6 +281,7 @@ export function contributeDatabaseCatalogs(
         );
         if (diagnosticReason !== undefined) {
           recordUnknown(diagnosticReason);
+          recordSite(builder, "database_catalog_graph", diagnosticReason, reference.evidence.find(e => e.location)?.location ?? object.evidence.find(e => e.location)?.location, source.id);
           continue;
         }
         const admittedTarget = target!;

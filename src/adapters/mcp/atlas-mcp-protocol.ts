@@ -60,7 +60,7 @@ export function createAtlasMcpProtocol(
     {
       title: "Get Impact Atlas status",
       description:
-        "Inspect the persisted graph generation, analyzer compatibility, workspace freshness, completeness, and Atlas capabilities.",
+        "Inspect the persisted graph generation, analyzer compatibility, workspace freshness, completeness, and Atlas capabilities. For a fresh snapshot, request functionPage or relationPage to inspect indexed symbols and unresolved sites.",
       inputSchema: atlasStatusInputSchema,
       outputSchema: atlasStatusOutputSchema,
       annotations: readOnlyAnnotations()

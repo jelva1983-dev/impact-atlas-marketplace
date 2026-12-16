@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.0
+
+- Store bounded, generation-specific locations for unresolved dependency attempts. Keep anonymous diagnostic summaries separate and retain counts for unlocated inputs.
+- Page through sites and indexed functions with the CLI and MCP status. Show local unresolved sites in the change map.
+- Follow bounded local parameters, direct callbacks and returned objects. Require convergence on an indexed member and preserve possible-call confidence.
+- Upgrade extraction and graph identities. Build a fresh index in separate state when comparing releases.
+
 ## v0.5.0
 
 - Separate anonymous CHECK identities, match unambiguous built-in function type aliases and surface uncertain constraint renames and dynamic ownership targets for review.

@@ -41,7 +41,7 @@ export function relationBreakdown(scope:AnalysisScope, available?:RelationDiagno
     otherAttempts:sorted.slice(40).reduce((sum,r)=>sum+r.count,0)};
 }
 
-export function localGaps(scope:AnalysisScope, target:string, affected:readonly string[]) {
+export function localGaps(scope:AnalysisScope, target:string, affected:readonly string[], sites?:import("./relation-sites.js").RelationSites) {
   const relevant=new Set([target,...affected]);
   const gaps: {path:string;reason:string;line?:number}[]=[];
   let matches=0;
@@ -51,6 +51,7 @@ export function localGaps(scope:AnalysisScope, target:string, affected:readonly 
   };
   for (const f of scope.parseFailures) record(f.path,f.hint ?? f.code ?? f.extractorId,f.line);
   for (const s of scope.skippedInputs) if (s.impact==="unknown_impact") record(s.path,inputCategory(s.path,s.reason));
+  if (sites) for (const [,reason,path,line] of sites.rows) record(path,reason,line);
   return {basis:"target_and_reported_paths" as const, matches,gaps,omitted:matches-gaps.length,
     workspaceUnknown:scope.unknownRelations,workspaceTruncated:scope.truncated};
 }

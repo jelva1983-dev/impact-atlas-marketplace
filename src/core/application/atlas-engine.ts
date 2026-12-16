@@ -1,3 +1,4 @@
+import { beginSites, finishSites, recordSite, type RelationSites } from "./relation-sites.js";
 import { migrationReview } from "./migration-review.js";
 import { archivedCopy, auxiliaryVersion, auxiliaryId, linkWorkspaceInputs } from "./workspace-inputs.js";
 import { contributeJvmSources, JVM_SOURCE_ID, JVM_SOURCE_VERSION } from "./jvm-source-graph.js";
@@ -186,6 +187,7 @@ export interface AtlasIndex {
   readonly calibrationSummary?: CalibrationStatusSummary;
   readonly calibrationExecution?: CalibrationExecutionReceipt;
   readonly calibrationEligibility?: readonly CalibrationEntityEligibility[];
+  readonly relationSites?: RelationSites;
   readonly relationDiagnostics?: FinalizedRelationDiagnostics;
   readonly relationDiagnosticAvailability?: RelationDiagnosticAvailability;
   readonly sourceLinkProjection?: string;
@@ -571,6 +573,7 @@ export class AtlasEngine {
       analysisContextId,
       databaseSnapshotKeys
     );
+    if (this.#relationDiagnosticSummaryEnabled) beginSites(builder, workspace.inputs);
     const relationDiagnostics = createRelationDiagnosticAccumulator({
       projectId: workspace.identity.projectId,
       worktreeId: workspace.identity.worktreeId,
@@ -618,6 +621,8 @@ export class AtlasEngine {
       );
     }
     for (const path of jvm.claimed) claimedDatabasePaths.add(path);
+    for (const file of facts) for (const site of file.unresolvedSyntax ?? [])
+      recordSite(builder, "typescript_extractor", site.reason, site.location);
     const remainingExtractorFacts = facts.map((file) =>
       afterUnsupportedCallRecovery(file, buildResult.recoveredUnsupportedCalls.get(file.path) ?? 0)
     );
@@ -895,6 +900,7 @@ export class AtlasEngine {
       workspace,
       ...(this.#relationDiagnosticSummaryEnabled
         ? {
+            relationSites: finishSites(builder, finalizedRelationDiagnostics.summary.primaryReasonTotals)!,
             relationDiagnostics: finalizedRelationDiagnostics,
             relationDiagnosticAvailability: {
               state: "available" as const,

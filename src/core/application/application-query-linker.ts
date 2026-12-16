@@ -1,3 +1,4 @@
+import { recordSite } from "./relation-sites.js";
 import type {
   DatabaseAdapterRegistry,
   DatabaseCatalog,
@@ -502,8 +503,9 @@ export function linkApplicationQueries(
   let unresolvedQueries = 0;
   const diagnosticCounts = new Map<RelationDiagnosticPrimaryReason, number>();
   const recordUnknown = (
-    primaryReason: RelationDiagnosticPrimaryReason
+    primaryReason: RelationDiagnosticPrimaryReason, query: ApplicationQueryLinkInput | ApplicationQueryUncertaintyInput, caller?: string
   ): void => {
+    recordSite(builder, "application_query_linker", primaryReason, query.location, caller);
     unresolvedQueries += 1;
     diagnosticCounts.set(
       primaryReason,
@@ -548,7 +550,7 @@ export function linkApplicationQueries(
       indexTruncated: index.truncated
     });
     if (admissionReason !== undefined) {
-      recordUnknown(admissionReason);
+      recordUnknown(admissionReason, query, source?.id);
       continue;
     }
     const admittedProfile = profile!;
@@ -556,7 +558,7 @@ export function linkApplicationQueries(
     const remaining = MAX_LINKS - linkedTargets;
     if (remaining <= 0) {
       truncated = true;
-      recordUnknown("AQ_LINK_BUDGET_EXHAUSTED");
+      recordUnknown("AQ_LINK_BUDGET_EXHAUSTED", query, source?.id);
       continue;
     }
     const result = linkStaticQuery(
@@ -571,7 +573,7 @@ export function linkApplicationQueries(
     );
     linkedTargets += result.linked;
     if (result.primaryReason !== undefined) {
-      recordUnknown(result.primaryReason);
+      recordUnknown(result.primaryReason, query, source?.id);
       if (result.linked >= remaining) truncated = true;
     }
   }
@@ -588,7 +590,7 @@ export function linkApplicationQueries(
         evidence: containsEvidence(workspace, profile, query.location, true)
       });
     }
-    recordUnknown(applicationQueryUncertaintyDiagnosticReason(query.reason));
+    recordUnknown(applicationQueryUncertaintyDiagnosticReason(query.reason), query, source?.id);
   }
 
   return {

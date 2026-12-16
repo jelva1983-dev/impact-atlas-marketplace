@@ -1,3 +1,4 @@
+import { recordSite } from "../../../core/application/relation-sites.js";
 import ts from "typescript";
 
 import type { DatabaseJsonValue } from
@@ -427,7 +428,7 @@ export function contributeSupabaseGeneratedDatabaseTypes(
       overloadLine: number;
     }[] => {
       if (!bindCatalog) {
-        ambiguous += 1;
+        ambiguous++; recordSite(builder, "supabase_generated_database_types", "SUPABASE_REFERENCE_CONFIDENCE_MAY", fact.location);
         return [{ fact, overloadLine: 0 }];
       }
       const matches = databaseObjects.filter(({ catalog, object }) =>
@@ -442,8 +443,8 @@ export function contributeSupabaseGeneratedDatabaseTypes(
       );
       if (!fact.overloads && matches.length === 1)
         return [{fact, matchedObject: matches[0]!, overloadLine: 0}];
-      if (!matches.length) { absent++; return []; }
-      if (!fact.overloads) { ambiguous++; return []; }
+      if (!matches.length) { absent++; recordSite(builder, "supabase_generated_database_types", "DB_REFERENCE_TARGET_ABSENT", fact.location); return []; }
+      if (!fact.overloads) { ambiguous++; recordSite(builder, "supabase_generated_database_types", "SUPABASE_REFERENCE_CONFIDENCE_MAY", fact.location); return []; }
       // Generated Args are alphabetic; PostgreSQL keeps declaration order.
       // Identical name sets across SQL overloads cannot establish an identity.
       return fact.overloads.flatMap(branch => {
@@ -452,7 +453,7 @@ export function contributeSupabaseGeneratedDatabaseTypes(
           return Array.isArray(names) && names.every(n => typeof n === "string") &&
             JSON.stringify([...names].sort()) === JSON.stringify(branch.argumentNames);
         });
-        if (candidates.length !== 1) { ambiguous++; return []; }
+        if (candidates.length !== 1) { ambiguous++; recordSite(builder, "supabase_generated_database_types", "SUPABASE_REFERENCE_CONFIDENCE_MAY", fact.location); return []; }
         return [{fact, matchedObject: candidates[0]!, overloadLine: branch.line}];
       });
     });
@@ -545,7 +546,7 @@ export function contributeSupabaseGeneratedDatabaseTypes(
           )
         );
         if (columnMatches.length > 1) {
-          ambiguous += 1;
+          ambiguous++; recordSite(builder, "supabase_generated_database_types", "SUPABASE_REFERENCE_CONFIDENCE_MAY", fact.location);
           continue;
         }
         const columnEntity = builder.addEntity({

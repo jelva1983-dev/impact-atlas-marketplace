@@ -9,6 +9,28 @@ Use Impact Atlas before editing a consumer project when the task can affect
 more than one project entity. For Impact Atlas repository self-development,
 follow the separate validation boundary below.
 
+## Function and relation pages in 0.6.0
+
+Run compact atlas_status first. Use these options only when advertised. With a
+fresh compatible snapshot use atlas_status again with compact true and one
+of the following options. Keep the same root and profiles.
+
+- To choose a named entry in a file, use functionPage with
+  {"snapshotId":"<id>","path":"src/service.ts","limit":16}. Read incoming
+  and outgoing call counts separately from possible calls. Use the symbol
+  id to filter relationPage by callerId or the file and exact name for impact.
+- For a local gap in the mini map use relationPage with
+  {"snapshotId":"<id>","path":"src/service.ts","reason":"TS_CALL_TARGET_ABSENT"}.
+  Confirm the caller and each candidate with atlas_explain and atlas_path or
+  targeted source at the reported line. An empty list of candidates leaves
+  the question open. A callback, a factory or a library boundary can still
+  vary at runtime. Never convert a possible call into a confirmed dependency.
+- Keep filters fixed and pass nextOffset as offset until null for the scope
+  under review. Stop and recheck status on a generation change. Check
+  relationSummary.unlocated. A missing page, missing attribution or zero
+  callers cannot clear a change. The inventory covers indexed declarations
+  only. Avoid loading every page when one file or caller answers the question.
+
 ## Start or resume a change
 
 1. Resolve the canonical worktree and run compact `atlas_status` first. Follow

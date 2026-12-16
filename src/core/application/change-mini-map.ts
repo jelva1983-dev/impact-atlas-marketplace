@@ -221,7 +221,7 @@ function checkPin(pin: MapPin, lookup?: PinLookup) {
 
 export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: string,
   rows: readonly Row[], options: MapOptions, scope: MapScope, outcomes?: ReadonlyMap<string, string>) {
-  const inputGaps = localGaps(index.scope,target,rows.map(r=>r.path));
+  const inputGaps = localGaps(index.scope,target,rows.map(r=>r.path),index.relationSites);
   const data = entity.kind === "symbol" && index.scope.overlayFreshness === "fresh"
     ? collect(index, target, entity.name) : undefined;
   if (!data) {

@@ -1,3 +1,4 @@
+import { recordSite } from "./relation-sites.js";
 import type {
   AnalysisProfile,
   DependencyEdge,
@@ -166,8 +167,10 @@ function recordUnknownRelation(
   facets: Pick<
     RelationDiagnosticFacets,
     "referenceFamily" | "resolutionOutcome" | "safeLocationClass"
-  >
+  >,
+  location?: CallFact["location"], callerId?: string, block?: string, candidates?: readonly string[]
 ): void {
+  recordSite(context.builder, "typescript_graph_builder", primaryReason, location, callerId, block, candidates);
   context.relationDiagnostics?.admit({
     producerId: "typescript_graph_builder",
     producerVersion: TYPESCRIPT_GRAPH_BUILDER_PRODUCER_VERSION,
@@ -337,6 +340,9 @@ function addStructure(
         attributes: {
           path: fileFacts.path,
           declarationKind: kinds[0]!,
+          ...(declarations.some(item => item.functionValue || item.declarationKind === "function" || item.declarationKind === "method")
+            ? {startLine: declaration.location.startLine, startColumn: declaration.location.startColumn} : {}),
+          ...(declarations.some(item => item.functionValue) ? {functionValue: true} : {}),
           declarationKinds: JSON.stringify(kinds),
           exported: exportedNames.length > 0,
           exportedNames: JSON.stringify(exportedNames),
@@ -429,7 +435,7 @@ function addStructure(
           referenceFamily: "export",
           resolutionOutcome: "symbol_absent",
           safeLocationClass: "export_site"
-        });
+        }, exportFact.location);
         unknownRelations += 1;
         continue;
       }
@@ -678,7 +684,7 @@ function addReExports(
         referenceFamily: "re_export",
         resolutionOutcome: available ? "requested_export_absent" : "export_map_absent",
         safeLocationClass: "re_export_site"
-      });
+      }, reExport.fact.location);
       if (reExport.externalStar === undefined) continue;
     }
     const valueMatches = reExport.fact.typeOnly ? new Map<string, Map<string, GraphEntity>>()
@@ -804,7 +810,7 @@ function addImports(
           referenceFamily: "import",
           resolutionOutcome: "unresolved",
           safeLocationClass: "import_site"
-        });
+        }, importFact.location);
         unknownRelations += 1;
         continue;
       }
@@ -838,7 +844,7 @@ function addImports(
           referenceFamily: "import",
           resolutionOutcome: "target_absent",
           safeLocationClass: "import_site"
-        });
+        }, importFact.location);
         unknownRelations += 1;
         continue;
       }
@@ -964,7 +970,7 @@ function addImports(
                 referenceFamily: "import",
                 resolutionOutcome: "symbol_absent",
                 safeLocationClass: "import_site"
-              }
+              }, importFact.location
             );
             unknownRelations += 1;
           } else {
@@ -1129,6 +1135,8 @@ function addCalls(
     });
     addTestedImport(context.builder, context.testEntities.get(call.location.path), target, evidence, condition || undefined);
   };
+  const blocks = new WeakMap<CallFact, string>();
+  const possible = new WeakMap<CallFact, string[]>();
   const addProjectCall = (
     call: CallFact,
     caller: GraphEntity,
@@ -1165,7 +1173,7 @@ function addCalls(
           }),
           ...(conditions === "" ? {} : { condition: conditions })
         });
-      }, mode === "signature");
+      }, mode === "signature", reason => blocks.set(call, reason));
       if (resolved === undefined || mode === "signature" || (mode === "bound" && resolved.origin !== "bound")) {
         complete = false;
         continue;
@@ -1224,6 +1232,9 @@ function addCalls(
           complete = false;
           continue;
         }
+        const ids = possible.get(call) ?? [];
+        if (ids.length < 8) ids.push(target.id);
+        possible.set(call, ids);
         if (resolved.origin === "argument" || resolved.origin === "local-method-argument" || resolved.origin === "computed-import" ||
             resolved.origin === "react-context" || resolved.origin === "jest-fixture") knownArgument = true;
         if (resolved.origin === "external-receiver") {
@@ -1252,6 +1263,8 @@ function addCalls(
           : resolved.origin === "local" || (candidate.kind === "symbol" &&
             (resolved.origin === "wasm-table" || resolved.origin === "wasm-export"))
             ? "Local call arguments and return values identify a possible call target."
+          : resolved.origin === "receiver-flow"
+            ? "Bounded parameter or factory returns converge on one indexed member. Runtime dispatch is unverified."
           : resolved.origin === "factory-runtime"
             ? "All source returns from the bound factory identify a native receiver family."
           : candidate.kind === "symbol"
@@ -1276,13 +1289,13 @@ function addCalls(
     if (knownArgument) return "partial-argument";
     return knownWasm ? "partial-wasm" : "unresolved";
   };
-  const recordOpenCall = (coverage: "partial-argument" | "partial-wasm") => {
+  const recordOpenCall = (call: CallFact, caller: GraphEntity, coverage: "partial-argument" | "partial-wasm") => {
     const reason = coverage === "partial-argument" ? "TS_CALL_ARGUMENT_TARGET_SET_OPEN" : "TS_WASM_CALL_RUNTIME_DEPENDENT";
     recordUnknownRelation(context, reason, {
       referenceFamily: "call",
       resolutionOutcome: "unresolved",
       safeLocationClass: "call_site"
-    });
+    }, call.location, caller.id, coverage === "partial-argument" ? "caller_value_open" : "runtime_dispatch", possible.get(call));
     unknownRelations += 1;
   };
   for (const fileFacts of facts) {
@@ -1430,7 +1443,7 @@ function addCalls(
         const coverage = addProjectCall(call, caller, profiles, usesJestGlobals, binding, "resolve", replacedCommonJsTarget);
         if (coverage === "complete") continue;
         if (coverage !== "unresolved") {
-          recordOpenCall(coverage);
+          recordOpenCall(call, caller, coverage);
           continue;
         }
       }
@@ -1443,20 +1456,21 @@ function addCalls(
               referenceFamily: "call",
               resolutionOutcome: "source_and_target_absent",
               safeLocationClass: "call_site"
-            }
+            }, call.location
           );
         } else if (caller === undefined) {
           recordUnknownRelation(context, "TS_CALL_CALLER_ABSENT", {
             referenceFamily: "call",
             resolutionOutcome: "source_absent",
             safeLocationClass: "call_site"
-          });
+          }, call.location);
         } else {
           recordUnknownRelation(context, "TS_CALL_TARGET_ABSENT", {
             referenceFamily: "call",
             resolutionOutcome: "target_absent",
             safeLocationClass: "call_site"
-          });
+          }, call.location, caller.id, blocks.get(call) ?? (ambiguousImport || ambiguousMember ? "ambiguous_binding" :
+            nonCallableTarget || typeOnlyInvocation ? "not_callable" : "unproved_target"), possible.get(call));
         }
         unknownRelations += 1;
         continue;
@@ -1533,15 +1547,18 @@ function addCalls(
     let recovered = 0;
     for (const call of fileFacts.unmodeledMemberCalls ?? []) {
       // A known branch is already represented. Its type does not resolve the other branch.
-      if (partialCallSites.has(callOccurrence(call))) continue;
-      const profiles = matchingImportProfiles(context.profiles, call);
-      if (profiles.length === 0) continue;
-      recordNonSqlDispatch(call, profiles, usesJestGlobals);
       const caller = call.callerName === undefined ? module : local.get(call.callerName);
-      if (caller === undefined) continue;
+      const open = (block: string) => recordSite(context.builder, "typescript_extractor",
+        "TS_EXTRACT_CALL_CALLEE_UNSUPPORTED", call.location, caller?.id, block, possible.get(call));
+      if (partialCallSites.has(callOccurrence(call))) { open("partial_branch"); continue; }
+      const profiles = matchingImportProfiles(context.profiles, call);
+      if (profiles.length === 0) { open("inactive_profile"); continue; }
+      recordNonSqlDispatch(call, profiles, usesJestGlobals);
+
+      if (caller === undefined) { open("missing_caller"); continue; }
       const coverage = addProjectCall(call, caller, profiles, usesJestGlobals);
-      if (coverage === "unresolved") continue;
-      if (coverage !== "complete") recordOpenCall(coverage);
+      if (coverage === "unresolved") { open(blocks.get(call) ?? "unproved_target"); continue; }
+      if (coverage !== "complete") recordOpenCall(call, caller, coverage);
       recovered += 1;
     }
     if (recovered > 0) recoveredUnsupportedCalls.set(fileFacts.path, recovered);

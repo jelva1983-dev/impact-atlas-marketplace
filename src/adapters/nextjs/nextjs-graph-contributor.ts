@@ -1,3 +1,4 @@
+import { recordSite } from "../../core/application/relation-sites.js";
 import type {
   AnalysisProfile,
   DependencyEdge,
@@ -261,6 +262,7 @@ export function contributeNextjsRouteActionTestLinkage(
     );
     if (diagnosticReason !== undefined) {
       recordUnknown(diagnosticReason);
+      recordSite(builder, "nextjs_route_action_test", diagnosticReason, route.location, source?.id);
     } else {
       const admittedSource = source!;
       const admittedProfile = profile!;
@@ -328,6 +330,7 @@ export function contributeNextjsRouteActionTestLinkage(
     );
     if (diagnosticReason !== undefined) {
       recordUnknown(diagnosticReason);
+      recordSite(builder, "nextjs_route_action_test", diagnosticReason, action.location, source?.id);
     } else {
       const admittedSource = source!;
       const admittedProfile = profile!;
@@ -377,6 +380,7 @@ export function contributeNextjsRouteActionTestLinkage(
     });
     if (diagnosticReason !== undefined) {
       recordUnknown(diagnosticReason);
+      recordSite(builder, "nextjs_route_action_test", diagnosticReason, locations.get(link.entryId), entry?.id);
       if (diagnosticReason !== "NEXT_SUPABASE_CONFIDENCE_NOT_CONFIRMED" ||
           pathConfidence !== "may") continue;
     }
@@ -413,6 +417,7 @@ export function contributeNextjsRouteActionTestLinkage(
     });
     if (diagnosticReason !== undefined) {
       recordUnknown(diagnosticReason);
+      recordSite(builder, "nextjs_route_action_test", diagnosticReason, locations.get(link.entryId), entry?.id);
       continue;
     }
     const admittedEntry = entry!;

@@ -6,7 +6,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-STABLE = "340f98872247153bac64073aaa7162144d6c57e4"
+STABLE = "a0ec6b2fd687e4e08dc7070ac4cee75c622a4d1f"
 
 
 def compare():
