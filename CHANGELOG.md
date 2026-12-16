@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0
+
+- Isolate TypeScript call-stack exhaustion and oversized inputs to the affected file. Preserve snapshot errors and report incomplete coverage.
+- Add an opt-in repository self profile. Compare the candidate and pinned v0.3.0 on one checkout in Windows and Linux CI.
+- Show review priorities and reasons, rank suggested tests using call evidence and reported failures, and trace selected version checks through npm scripts, manifests and GitHub Actions.
+- Keep reviewed map fingerprints across disconnected edits in bounded complete source graphs. Acknowledgements and pagination remain generation-specific.
+- Include preparation in matched offline trials and report paired differences in token counts, elapsed time, repeated lines and regressions.
+- Update the Codex skill for self-development, gap handling and manual verification. The MCP interface retains its five tools.
+
 ## v0.3.0
 
 - Add an automatic change mini map for an exact TypeScript or JavaScript symbol. Include known edit targets and signature changes in the first request.

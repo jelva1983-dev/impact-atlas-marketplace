@@ -5,7 +5,18 @@ routes, database objects, and tests. Ask which callers depend on a function,
 where to look before changing it, and which tests deserve another run.
 Each answer includes evidence and flags gaps that need a source check.
 
-## What changes in 0.3.0
+## What changes in 0.4.0
+
+Each resolved change summary includes a review priority and its reasons.
+Request a mini map to see which tests to inspect first. Atlas can now trace
+some version checks through package scripts and CI. A TypeScript stack
+overflow leaves an explicit gap while other files remain available.
+
+Maintainers can run `npm run self:check` after building to [analyze Atlas
+with Atlas](docs/self-development.md). CI compares the candidate with the
+stable v0.3.0 engine on the same checkout.
+
+## Plan an edit with the mini map
 
 Suppose you add a parameter to a billing function. A search for the function
 name can miss a wrapper, an aliased import, or a test that loads a module

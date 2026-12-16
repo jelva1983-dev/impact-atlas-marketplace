@@ -1005,6 +1005,13 @@ describe("Impact Atlas MCP server", () => {
     expect(warm.miniMap).toMatchObject({mode:"B",checkpoint:"same_source"});
     expect(warm.targetContext.files[0]?.source).toBeUndefined();
     expect(JSON.stringify(warm.targetContext)).toContain("reusedRange");
+    // The existing fixture's entry/dependency component is disconnected from ingest.
+    writeFileSync(path.join(root,"src","dependency.ts"),"export function dependency(){return 'independent'}");
+    expect(await invoke("atlas_refresh")).toMatchObject({ok:true});
+    const unchanged=await query(normal);
+    expect(unchanged.miniMap.checkpoint).toBe("same_source");
+    expect(unchanged.miniMap.proof).not.toBe(first.miniMap.proof);
+    expect(unchanged.targetContext.files[0]?.source).toBeUndefined();
     writeFileSync(path.join(root,test),consumer(3));
     expect(await invoke("atlas_refresh")).toMatchObject({ok:true});
     expect(await confirm(first.check)).toMatchObject({ok:false,error:{code:"STALE_WORKSPACE"}});

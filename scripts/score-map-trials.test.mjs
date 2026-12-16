@@ -5,6 +5,26 @@ import { score } from "./score-map-trials.mjs";
 const phase=(...windows)=>({windows,unknownReads:0,inputTokens:100,cachedTokens:30,
   elapsedMs:50,refreshMs:10,localizationMs:10});
 const span=(first,last,reason="ordinary",segment=0)=>({first,last,reason,segment});
+test("counts matched preparation cost, repeated reads and hidden regressions",()=>{
+  const x=example();
+  x.C.preparation=phase(span(2,5));
+  assert.throws(()=>score([x]),/Preparation/);
+  x.A.preparation=phase();
+  x.B.preparation=phase();
+  x.C.preparation.inputTokens=160;
+  x.C.cold.elapsedMs=20;
+  x.C.regressions=1;
+  x.C.hiddenPass=false;
+  const result=score([x]);
+  assert.equal(result.includesPreparation,true);
+  const metrics=result.paired.CVsA;
+  assert.equal(metrics.uncachedTokens.total,-60);
+  assert.equal(metrics.elapsedMs.total,30);
+  assert.equal(metrics.repeated.total,-4);
+  assert.equal(metrics.regressions.worse,1);
+  assert.equal(metrics.lostHiddenPass,1);
+  assert.equal(score([example()]).includesPreparation,false);
+});
 function arm(id) {
   return {sandbox:id,memory:id,revision:"base",model:"model",environment:"lab",budget:1000,
     cold:phase(span(2,5),span(8,10)),reopen:phase(span(3,9,"before_edit")),

@@ -1,6 +1,6 @@
 {
   "name": "impact-atlas",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "private": true,
   "description": "Evidence-backed project dependency and change-impact engine for developers and AI agents.",
@@ -26,6 +26,8 @@
     "check": "npm run lint && npm test && npm run build",
     "verify:mcp": "node scripts/verify-map-skill.mjs && node scripts/verify-mcp.mjs",
     "verify:cli": "node scripts/verify-cli.mjs",
+    "self:check": "node scripts/self-check.mjs",
+    "score:trials": "node scripts/score-map-trials.mjs",
     "verify:a6-closure": "node scripts/run-a6-diagnostic-closure.mjs",
     "native:prepare-node-kit": "node scripts/prepare-windows-native-node-kit.mjs",
     "native:build": "node scripts/build-windows-native.mjs",

@@ -33,7 +33,9 @@ Per request the scan examines at most 2,048 admitted test, integration, route an
 
 A receipt marked `textOnly` validates the displayed range and current immediate evidence. For an unambiguous supported declaration, the key includes the enclosing body, referenced local definitions, source text, configuration, worktree, profile and analyzer identities. Ambiguous or unsupported ranges use whole-file keys or are unavailable. Older receipt keys are cold on first use. Calls to a changed external target require a new inspection. A text match cannot carry behavioral conclusions across changes.
 
-Map pins are scoped by project, worktree, profile, source path and symbol. The stored digest includes the generation, so even an unrelated revision can require review. `not_pinned`, `unavailable`, `not_checked` and `scan_incomplete` do not establish reuse. `review_changes` requests a new review. `same_source` only compares the reviewed map fingerprint. The separate table in the existing application-owned context store retains up to 128 hash pairs and timestamps. No transcript, user messages, source file bodies or test outcomes are persisted by this feature.
+Map pins are scoped by project, worktree, profile, source path and symbol. A bounded complete graph can retain a pin after a disconnected module changes. The fingerprint includes the connected files in both directions, candidate checks, configuration and extractor identity. A coverage gap or traversal budget limit restores generation-wide invalidation. The proof used to acknowledge a map must always belong to the current generation. `not_pinned`, `unavailable`, `not_checked` and `scan_incomplete` leave the review open. `review_changes` requests a new review. `same_source` only compares the reviewed map fingerprint. The existing context store retains up to 128 hash pairs and timestamps. It stores no user messages, source bodies or test outcomes in these pins.
+
+Read [review priorities and version checks](self-development.md) before relying on a shortlist. Follow the remaining pages and inspect relevant tests even when only a few candidates are ranked.
 
 ## Validation
 
@@ -42,6 +44,8 @@ Map pins are scoped by project, worktree, profile, source path and symbol. The s
 - `node scripts/replay-map-context.mjs <root> <full-commit-id>` samples historical changes in TypeScript projects under `src/`. It creates an isolated temporary Git repository with one modified source per change. It compares old and current declaration ranges, including warm and changed inputs. Results are line counts, not agent cost, defect counts or a full repository benchmark.
 
 ## Independent agent trials
+
+For end-to-end trials, supply a `preparation` phase with the same fields as `cold` on every arm and task. Older three-phase trials report `includesPreparation: false`. Avoid counting any preparation interval twice. `paired` reports median and total baseline minus candidate cost per matched task. A positive token or time difference means a saving. Inspect `lostHiddenPass`, `critical`, `unknownReads` and each regression alongside cost. Counts come from the supplied observations. The scorer cannot infer tokens or missed defects from query latency.
 
 Run `node --test scripts/score-map-trials.test.mjs` for the worked synthetic example. For collected trials use `node scripts/score-map-trials.mjs <path-to-json>`. The scorer only reads a supplied offline JSON array and writes aggregates and per-task comparisons to standard output. It does not collect data, start agents, enable hooks or validate claims about the environment. Keep real measurements outside the repository. Never supply source, file paths, user content, command output or credentials.
 

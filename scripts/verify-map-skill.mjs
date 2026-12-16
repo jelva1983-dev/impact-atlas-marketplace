@@ -13,7 +13,8 @@ for(const file of files) for(const target of targets) {
 }
 const spec=readFileSync(path.join(skill,"SKILL.md"),"utf8");
 const id="0".repeat(24);
-for(const label of ["miniMap","mapCursor","contextCheck.mapProof","baselineGeneration","verifyAgain","testResults","pageProof"]) {
+for(const label of ["miniMap","mapCursor","contextCheck.mapProof","baselineGeneration","verifyAgain","testResults","pageProof",
+  "risk.reasons","testPriorities.first","contractChecks.leads","npm run self:check","scripts/compare-self.py"]) {
   assert(spec.includes(label),"Missing instruction: "+label);
 }
 for (const match of spec.matchAll(/\]\((references\/[^)]+\.md)\)/gu)) assert(files.includes(match[1]));

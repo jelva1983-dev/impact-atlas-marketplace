@@ -32,7 +32,8 @@ jobs:
       - name: Check out source without credentials
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # A fixed predecessor is compiled for the self-analysis comparison.
+          fetch-depth: 0
           persist-credentials: false
         env:
           GIT_CONFIG_COUNT: "2"
@@ -89,6 +90,9 @@ jobs:
 
       - name: Verify Marketplace installation
         run: npm run verify:mcp -- plugins/impact-atlas
+
+      - name: Compare the stable and candidate analyzers on this checkout
+        run: python scripts/compare-self.py
 
       - name: Verify tracked-source integrity
         run: |

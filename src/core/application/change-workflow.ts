@@ -23,6 +23,7 @@ import { bindChangeTestResults, changeTestVerification, type ChangeTestResults }
 import { inspectIncomingHttp } from "./incoming-http-candidates.js";
 import { kotlinReceiverEdges } from "./kotlin-receiver-evidence.js";
 import { projectMiniMap, type MapOptions } from "./change-mini-map.js";
+import { reviewRisk, versionChecks } from "./change-review.js";
 import { mapReviewLeads } from "./map-review-leads.js";
 
 function locationOf(index: AtlasIndex, entity: GraphEntity) {
@@ -1342,8 +1343,40 @@ export function summarizeImpact(index: AtlasIndex, locators: readonly string[], 
         }, reportedTests) : undefined;
       const leads = options.targetContext && !options.mapCursor && miniMap?.state === "static_only"
         ? mapReviewLeads(index, miniMap.operations, traversal.inputGaps) : undefined;
+      const contracts = !options.mapCursor ? versionChecks(index, target.path, entity.name) : undefined;
+      const scan = miniMap?.scan;
+      const risk = reviewRisk({
+        truncated: traversalTruncated || !!contracts?.incomplete || !!scan?.unread || !!scan?.unavailable,
+        incomplete: completeness !== "complete" || index.completeness.state !== "complete",
+        signature: options.intent === "signature", multi: (options.plannedFiles?.length ?? 0) > 1,
+        direct: traversal.directConsumers,
+        indirect: !!contracts?.leads.length || (miniMap?.state === "static_only" && !!miniMap.outsideGraphReport),
+        failed: !!reportedTests && rows.some(r => reportedTests.get(r.path) === "failed"),
+        missingCheck: !rows.some(r => r.isTest) && !miniMap?.checks,
+        changed: miniMap?.checkpoint === "review_changes" || !!changes?.baselineReviewNeeded,
+        stale: index.scope.overlayFreshness !== "fresh" || index.scope.staleEvidence > 0
+      });
+      const ranked = miniMap && !options.mapCursor ? ordered.filter(r => r.isTest).map(row => {
+        const site = firstEvidence.get(row.path);
+        const witness = site && impactWitness(index, site);
+        const calls = site && [site.edge,...site.remaining].every(e =>
+          e.relation === "calls" || e.relation === "observed_call");
+        const outcome = reportedTests?.get(row.path) ?? "not_reported";
+        const basis = calls && witness?.certainty === "confirmed"
+          ? (site.direct ? "direct_call" : "transitive_call")
+          : row.onConfirmedTestChain ? "confirmed_test_chain" : row.httpContractTest ? "http_contract" : "graph_lead";
+        return {path:row.path, basis, outcome, line:site?.line, hops:witness?.hops,
+          via:witness?.steps[0]?.to,
+          rank: (outcome === "failed" ? 8 : 0) + (basis === "direct_call" ? 4 : basis === "transitive_call" ? 3 :
+            basis === "confirmed_test_chain" ? 2 : basis === "http_contract" ? 1 : 0)
+        };
+      }).sort((a,b) => b.rank - a.rank || (a.hops ?? Infinity) - (b.hops ?? Infinity)) : [];
       return {
         locator, selection, target, changes, seeds: seeds.length, completeness,
+        risk,
+        ...(contracts ? {contractChecks: contracts} : {}),
+        ...(ranked.length ? {testPriorities: {first:ranked.slice(0,5).map(({rank,...item}) => item),
+          additional:Math.max(0,ranked.length-5)}} : {}),
         ...(options.targetContext && target.path ? { targetContext: options.targetContext(target.path) } : {}),
         ...(leads ? { reviewLeads: leads } : {}),
         ...(miniMap ? { miniMap,

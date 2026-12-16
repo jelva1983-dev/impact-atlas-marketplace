@@ -30,7 +30,7 @@ import { binaryRuntimeFamily, createRuntimeMemberResolver, runtimeArrayMethods }
 import { assigned, bindingAt, constInitializer, localConstInitializedBeforeUse, objectMember, visitBounded } from "./typescript-callable-values.js";
 
 export const TYPESCRIPT_EXTRACTOR_ID = "typescript-ast";
-export const TYPESCRIPT_EXTRACTOR_VERSION = "0.36.66";
+export const TYPESCRIPT_EXTRACTOR_VERSION = "0.36.67";
 export const TYPESCRIPT_EXTRACTOR_DIAGNOSTIC_PRODUCER_VERSION = "2";
 export const TYPESCRIPT_PARSER_VERSION = ts.version;
 
@@ -816,7 +816,29 @@ export function extractTypeScriptFile(input: WorkspaceInput): TypeScriptFileFact
 export function extractTypeScriptWorkspaceFile(
   input: WorkspaceInput, root: string, commonJs = isExplicitCommonJs(input.path), includeNodeCommonJsGuards = false
 ): TypeScriptFileFacts {
+  try {
+    return extractSnapshot(input, root, commonJs, includeNodeCommonJsGuards);
+  } catch (error) {
+    // TypeScript can exhaust the JS stack during control-flow analysis even
+    // after a successful parse. Discard all partial facts for that input.
+    if (!(error instanceof RangeError && error.message === "Maximum call stack size exceeded")) throw error;
+    return unavailableSource(input, "TypeScript analysis exceeded the call stack. Inspect this file separately.");
+  }
+}
+
+function unavailableSource(input: WorkspaceInput, message: string): TypeScriptFileFacts {
+  return {
+    path: input.path, contentHash: input.contentHash, declarations: [], imports: [], exports: [],
+    calls: [], staticFileReads: [], unknownRelations: 0, unknownRelationDiagnostics: [],
+    parseFailures: [{path: input.path, extractorId: TYPESCRIPT_EXTRACTOR_ID, message}]
+  };
+}
+
+function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
+  includeNodeCommonJsGuards: boolean): TypeScriptFileFacts {
   const sourceBytes = readBoundedWorkspaceBuffer(input, root, MAX_WORKSPACE_INPUT_BYTES);
+  if (!Buffer.isBuffer(sourceBytes) && sourceBytes.code === "input_too_large")
+    return unavailableSource(input, sourceBytes.message);
   if (!Buffer.isBuffer(sourceBytes)) throw new WorkspaceSnapshotReadError(sourceBytes);
   let sourceText: string;
   try {

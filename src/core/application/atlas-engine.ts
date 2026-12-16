@@ -466,7 +466,8 @@ export class AtlasEngine {
           typescriptExtractionDurationMs += performance.now() - extractionStarted;
         }
         if (persisted === undefined) {
-          pendingCacheEntries.push({ cacheKey, payload: facts });
+          // A resource failure must be retried on another machine/process.
+          if (!facts.parseFailures.length) pendingCacheEntries.push({ cacheKey, payload: facts });
           changedFiles.push(input.path);
         } else {
           persistentCacheHits += 1;

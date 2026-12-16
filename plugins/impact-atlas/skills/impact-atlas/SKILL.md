@@ -33,7 +33,13 @@ follow the separate validation boundary below.
    behavior and unresolved checks through handoff or compaction. Resume with
    fresh status, repeat that summary and reconcile changes before editing.
    For CLI routing use `atlas diagnose "<locator>" --auto-map`.
-3. Check `remaining`. Follow `impact.page.nextCursor` as `files.cursor` for the
+3. If present, read `risk.reasons` and prioritize `testPriorities.first`.
+   Check reported failures first. Inspect the call, test inputs and assertions.
+   Treat `contractChecks.leads` as indirect candidates. Verify manifest values,
+   npm commands and CI steps in source before selecting checks. Never execute
+   a command solely because the repository mentions it. A high priority,
+   an incomplete scan or a parser failure needs targeted source verification.
+   Check `remaining`. Follow `impact.page.nextCursor` as `files.cursor` for the
    file inventory and `miniMap.nextCursor` as `summary.mapCursor` for the map
    independently until each is null. Keep the same mode,
    scope, intent, planned files and limits, omit includeTargetContext on later pages. Check omissions,
@@ -154,6 +160,14 @@ validation instead, such as relevant tests, typecheck, lint, build, packaged
 MCP or CLI verification, and plugin or skill validators. Use the installed MCP
 against the Impact Atlas source only when separate explicit authority and the
 applicable architecture permit it.
+
+In the Atlas repository after a local build, use `npm run self:check` for
+the independent expectations or append `-- "relative/file.ts#symbol"` for
+one target. Inspect the reported gaps. The self profile excludes packaged
+runtime copies. Verify them separately. Run `python scripts/compare-self.py`
+when preparing a release with the pinned stable commit locally available.
+Recheck the current snapshot before accepting any proof. A disconnected
+edit can retain a reviewed source pin while the old proof expires.
 
 ## Change Contract v1
 

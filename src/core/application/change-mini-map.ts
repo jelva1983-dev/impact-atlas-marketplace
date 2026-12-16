@@ -2,6 +2,7 @@ import type { AtlasIndex } from "./atlas-engine.js";
 import type { GraphEntity } from "../domain/index.js";
 import { readBoundedTypeScriptSource } from "../workspace/bounded-workspace-file.js";
 import { stableId } from "../infrastructure/hash.js";
+import { getDirectionalGraphEdgeIndex, getGraphEntityQueryIndex } from "./graph-query-index.js";
 import { findMapReferences, mapDeclarations, parseMapFile } from "./map-source.js";
 
 const maxFiles = 2048, maxBytes = 32 * 1024 * 1024, maxParsed = 160;
@@ -77,7 +78,48 @@ function graphVersions(index: AtlasIndex, file: string, cache: ScanCache) {
   return values;
 }
 
+// Pins attest to reviewed source only. Keep the proof/cursor generation-bound.
+// In a complete static graph a disconnected module need not invalidate a pin.
+// Reach both callers and dependencies, including every symbol in a linked file.
+function pinScope(index: AtlasIndex, files: string[]) {
+  const {scope, graph, workspace} = index;
+  if (index.completeness.state !== "complete" || scope.unknownRelations || scope.staleEvidence ||
+      scope.truncated || scope.parseFailures.length || scope.skippedInputs.length ||
+      scope.postgresBaselineId || graph.edges.length > 100_000 || workspace.inputs.length > 5000)
+    return graph.snapshotId;
+  const {entitiesByPath,entityById} = getGraphEntityQueryIndex(graph);
+  const incoming = getDirectionalGraphEdgeIndex(graph,"reverse");
+  const outgoing = getDirectionalGraphEdgeIndex(graph,"forward");
+  const linked = new Set(files);
+  let visits = 0;
+  for (const path of linked) {
+    const entities = entitiesByPath.get(path);
+    if (!entities?.length || linked.size > 256) return graph.snapshotId;
+    for (const {id} of entities) {
+      for (const edges of [incoming.get(id), outgoing.get(id)]) {
+        if (!edges) continue;
+        for (const edge of edges) {
+          if (++visits > 8192 || edge.relation === "observed_call" ||
+              edge.evidence.some(e=>e.stale || e.confidence === "unknown")) return graph.snapshotId;
+          if (edge.relation === "contains") continue;
+          const other = entityById.get(edge.source === id ? edge.target : edge.source);
+          const next = other?.attributes.path ?? other?.attributes.sourcePath;
+          if (typeof next !== "string") return graph.snapshotId;
+          linked.add(next);
+          for (const item of edge.evidence) if (item.location) linked.add(item.location.path);
+        }
+      }
+    }
+  }
+  return ["static-component-v1", scope.extractors, workspace.corpusAdmission,
+    workspace.inputs.filter(i => linked.has(i.path) || !sourcePattern.test(i.path) ||
+      /\.d\.[cm]?ts$/iu.test(i.path) || validationPath.test(i.path) || i.state !== "present")
+      .map(i=>[i.path,i.state,i.contentHash])];
+}
+
 function collect(index: AtlasIndex, target: string, name: string) {
+  const failed = new Set(index.scope.parseFailures.map(f=>f.path));
+  if (failed.has(target)) return undefined;
   const input = index.workspace.inputs.find(i => i.state === "present" && i.path === target);
   if (!input || !sourcePattern.test(target) || excluded.test(target)) return undefined;
   const targetRead = readBoundedTypeScriptSource(input, index.workspace.identity.root, maxFileBytes);
@@ -111,6 +153,12 @@ function collect(index: AtlasIndex, target: string, name: string) {
   for (const input of candidates) {
     if (examined >= maxFiles || bytes >= maxBytes || parsed >= maxParsed) break;
     examined++;
+    // Do not feed a failed extractor input back into the secondary parser.
+    if (failed.has(input.path)) {
+      unavailable++;
+      if (gaps.length < 3) gaps.push(input.path);
+      continue;
+    }
     const size = misses.get(input.contentHash);
     if (size !== undefined && bytes + size <= maxBytes) {
       bytes += size;
@@ -154,7 +202,8 @@ function collect(index: AtlasIndex, target: string, name: string) {
   const key = stableId("guard", JSON.stringify([index.scope.projectId, index.scope.worktreeId,
     index.scope.profiles, target, name]));
   // Store hashes only. Any change is a request to review, never a successful test.
-  const digest = stableId("evidence", JSON.stringify([key, index.graph.snapshotId, index.scope.analysisContextId,
+  const binding = pinScope(index, [target, ...tests.map(f=>f.path), ...routes.map(f=>f.path)]);
+  const digest = stableId("evidence", JSON.stringify([key, binding, index.scope.analysisContextId,
     index.scope.postgresBaselineId, index.workspace.corpusAdmission.policyVersion,
     index.workspace.inputs.find(i => i.path === target)?.contentHash,
     [...tests, ...routes].map(f => [f.path, f.hash]).sort((a,b) => a[0]!.localeCompare(b[0]!))]));
