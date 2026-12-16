@@ -236,7 +236,9 @@ const scopeSchema = z.object({
     z.object({
       path: z.string(),
       extractorId: z.string(),
-      message: z.string()
+      message: z.string(), code:z.string().optional(), line:z.int().optional(),
+      endLine:z.int().optional(), hint:z.string().optional(),
+      candidatePath:z.string().optional(), candidateLine:z.int().optional()
     })
   ),
   skippedInputs: z.array(
@@ -617,6 +619,12 @@ const calibrationStatusSummarySchema = z.object({
 }).strict();
 
 const inputCoverageSchema = z.object({
+  stages:z.record(z.string(),z.int().nonnegative()).optional(),
+  distinctReports:z.int().nonnegative().optional(),
+  diagnosticExamples:z.array(z.object({extractorId:z.string(),path:z.string(),code:z.string().optional(),
+    line:z.int().optional(),hint:z.string().optional(),candidatePath:z.string().optional(),candidateLine:z.int().optional()})).max(12).optional(),
+  relations:z.object({totalAttempts:z.int().nonnegative(),otherAttempts:z.int().nonnegative(),
+    reasons:z.array(z.object({code:z.string(),count:z.int().nonnegative()})).max(40)}).optional(),
   migrationIssues: z.array(z.object({code:z.string(),count:z.int().positive(),files:z.int().positive()})).max(8).optional(),
   otherMigrationCodes: z.int().nonnegative().optional(),
   failureExamples: z.array(z.object({extractorId:z.string(),path:z.string()})).max(8),

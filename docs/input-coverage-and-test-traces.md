@@ -194,3 +194,38 @@ It can trace direct calls and simple member access with an optional receiver.
 Computed names, optional methods, dynamically replaced implementations and
 unindexed callbacks may be missed. Instrumentation changes the execution
 environment. Run the normal tests separately and compare the results.
+
+## Reading coverage since 0.5.0
+
+Inspect `inputCoverage.stages` for a mutually exclusive breakdown of the
+skipped inventory. A migration with no remaining object evidence may have
+been scanned completely or partially. Both retain unknown impact. A
+standalone SQL declaration also leaves unrelated statements open. Generated
+and dependency paths stay visible. A historical JVM copy below an evidence
+snapshot's before, after, archive or snapshot subtree stays outside the active
+JVM resolver. Check the actual Gradle source sets before excluding it from a review.
+
+The script scanner only reads admitted UTF-8 files. It recognizes direct
+file literals, selected Python imports, Gradle includes, Android manifest
+component and resource names, and workflow references. It emits possible
+edges only. Limits are 512 files, 512 KiB per file, 8 MiB total, 128 targets
+per file and 4,096 edges. The scanner skips long lines, expressions and
+ambiguous destinations. It never evaluates scripts or expands XML entities.
+
+The JVM traversal caps an individual window at 200,000 nodes, resets at
+class member functions and stops at 600,000 nodes overall. Parser retries
+preserve offsets. Kotlin resolution still lacks compiler classpath and dispatch proof.
+
+Diagnostic examples include lines when available. `candidatePath` and
+`candidateLine` point to lexical leads in the same migration directory.
+The history scan reads at most 32 MiB, 2 MiB per file, 1,500 migrations and
+128 pending failures. Verify branch conditions, versions, search paths and
+the real deployment history. A generated constraint name can identify
+a candidate without enough evidence to rename or drop it in the model.
+
+`relations` is available only for reconciled producer totals. Each reason
+counts attempts. One source line can contribute to several producers, and a
+possible edge can still have an open runtime target. Check the remaining
+count after the first 40 reasons. `miniMap.inputGaps` covers the target and
+reported paths with eight local examples. The workspace total and truncation
+flag still apply. The selected profile and overlay must match the change.

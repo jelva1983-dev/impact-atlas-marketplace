@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { AnalysisScope } from "../domain/index.js";
+import type { AnalysisScope, RelationDiagnosticAvailability } from "../domain/index.js";
 
 // Reducer failures concern the modeled migration history. Do not equate
 // these with SQL grammar errors, or expose unbounded diagnostic text.
@@ -17,11 +17,68 @@ function fileRole(file: string): string {
   return "other";
 }
 
-export function inputCoverage(scope: AnalysisScope) {
+export function inputCategory(pathValue:string, reason:string) {
+  if (reason.startsWith("Excluded by the generic dependency-store")) return "dependency";
+  if (reason.startsWith("Excluded by the default build-output")) return "build_output";
+  if (reason.startsWith("Migration partially")) return "migration_partial";
+  if (reason.startsWith("Migration scanned")) return "migration_scanned";
+  if (reason.startsWith("Indexed standalone")) return "sql_partial";
+  if (reason.startsWith("Archived source")) return "archive";
+  if (reason.startsWith("Static ")) return "static_partial";
+  if (pathValue.endsWith(".sql")) return "other_sql";
+  if (pathValue.startsWith("docs/")) return "documentation";
+  if (pathValue.startsWith("public/")) return "public";
+  return fileRole(pathValue);
+}
+
+export function relationBreakdown(scope:AnalysisScope, available?:RelationDiagnosticAvailability) {
+  if (available?.state !== "available") return;
+  const {primaryReasonTotals,totalAttempts}=available.summary;
+  if (totalAttempts!==scope.unknownRelations ||
+      primaryReasonTotals.reduce((sum,r)=>sum+r.count,0)!==totalAttempts) return;
+  const sorted=[...primaryReasonTotals].sort((a,b)=>b.count-a.count || a.primaryReason.localeCompare(b.primaryReason));
+  return {totalAttempts, reasons:sorted.slice(0,40).map(r=>({code:r.primaryReason,count:r.count})),
+    otherAttempts:sorted.slice(40).reduce((sum,r)=>sum+r.count,0)};
+}
+
+export function localGaps(scope:AnalysisScope, target:string, affected:readonly string[]) {
+  const relevant=new Set([target,...affected]);
+  const gaps: {path:string;reason:string;line?:number}[]=[];
+  let matches=0;
+  const record=(path:string,reason:string,line?:number)=>{
+    if (!relevant.has(path)) return;
+    if (matches++<8) gaps.push({path,reason,...(line ? {line} : {})});
+  };
+  for (const f of scope.parseFailures) record(f.path,f.hint ?? f.code ?? f.extractorId,f.line);
+  for (const s of scope.skippedInputs) if (s.impact==="unknown_impact") record(s.path,inputCategory(s.path,s.reason));
+  return {basis:"target_and_reported_paths" as const, matches,gaps,omitted:matches-gaps.length,
+    workspaceUnknown:scope.unknownRelations,workspaceTruncated:scope.truncated};
+}
+
+export function inputCoverage(scope: AnalysisScope, available?:RelationDiagnosticAvailability) {
+  const stages: Record<string,number>={};
+  const problems=new Set<string>();
+  const diagnostics=relationBreakdown(scope,available);
+  const samples=new Map<string,{extractorId:string;path:string;code?:string;line?:number;hint?:string;candidatePath?:string;candidateLine?:number}>();
+  for (const f of scope.parseFailures) {
+    // Preserve each producer in the raw receipt. Only merge identical parser
+    // reports from the two TS passes for the issue counter.
+    const producer=/^(typescript-ast|typescript-application-query-discovery)$/u.test(f.extractorId)
+      ? "typescript" : f.extractorId;
+    problems.add(JSON.stringify([f.path,producer,f.message,producer==="typescript"?0:f.line]));
+    const key=f.hint??f.code??f.extractorId;
+    if(!samples.has(key)&&samples.size<12) samples.set(key,{
+      extractorId:f.extractorId,path:f.path,...(f.code?{code:f.code}:{}),
+      ...(f.candidatePath?{candidatePath:f.candidatePath,candidateLine:f.candidateLine!}:{}),
+      ...(f.line?{line:f.line}:{}),...(f.hint?{hint:f.hint}:{})});
+  }
+
   const byCause = { no_extractor: 0, build_or_cache: 0, other: 0 };
   const groups = new Map<string, { cause: keyof typeof byCause; area: string; role: string;
     format: string; reason: string; count: number; example: string }>();
   for (const item of scope.skippedInputs) {
+    const stage=inputCategory(item.path,item.reason);
+    stages[stage]=(stages[stage]??0)+1;
     const cause = item.reason.startsWith("No active extractor claimed") ? "no_extractor" :
       item.reason.startsWith("Excluded by the default build-output") ? "build_or_cache" : "other";
     byCause[cause]++;
@@ -54,6 +111,8 @@ export function inputCoverage(scope: AnalysisScope) {
   const sorted = [...groups.values()].sort((a,b) => rank(a) - rank(b) || b.count - a.count ||
     a.format.localeCompare(b.format) || a.area.localeCompare(b.area) || a.reason.localeCompare(b.reason));
   return {
+    stages, distinctReports:problems.size, diagnosticExamples:[...samples.values()],
+    ...(diagnostics ? {relations:diagnostics} : {}),
     byCause, skipped: scope.skippedInputs.length, failures: scope.parseFailures.length,
     failureExamples:[...examples.values()],
     ...(migrationIssues.size ? {

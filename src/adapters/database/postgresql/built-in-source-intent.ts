@@ -595,8 +595,15 @@ export function prepareBuiltInSourceIntent(
       const standalone = standaloneRoutineReferences({ builder, workspace: current, profiles: currentProfiles, databaseObjects }, migrationPaths, sourceSet.sources);
       const standaloneCoverage = standalone.partialInputs.length || standalone.truncated || databaseObjects.some(item => item.object.kind === "function")
         ? [coverage("postgres-standalone-routines", standaloneRoutineVersion, "Static SQL declarations, routine calls and source contracts", true)] : [];
-      const partialInputs = standalone.partialInputs.map(path => ({path, impact: "unknown_impact" as const,
-        reason: "Indexed standalone SQL declarations; remaining statements and deployment are unverified."}));
+      // Catalog evidence may disappear after a subsequent drop or replacement.
+      // Keep input admission separate from surviving catalog objects.
+      const partialInputs = [...discovery.projects.flatMap(project => project.migrations.map(migration => ({
+        path: migration.path, impact: "unknown_impact" as const,
+        reason: migration.analysis?.complete
+          ? "Migration scanned without surviving catalog evidence. Verify deployment and object history."
+          : "Migration partially scanned without surviving catalog evidence. Verify unsupported operations."
+      }))), ...standalone.partialInputs.map(path => ({path, impact: "unknown_impact" as const,
+        reason: "Indexed standalone SQL declarations; remaining statements and deployment are unverified."}))];
        if (admittedReductions.length === 0) {
         linkNativeMigrations();
         const { nextUnresolved, nextCoverage, nextDiagnostics, nextTruncated } = contributeNext();

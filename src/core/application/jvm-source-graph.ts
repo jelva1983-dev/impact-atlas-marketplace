@@ -12,7 +12,7 @@ import type { GitWorkspaceSnapshot, WorkspaceInput } from "../workspace/git-work
 import { fileKey, symbolKey, testKey } from "./graph-keys.js";
 
 export const JVM_SOURCE_ID = "jvm-source";
-export const JVM_SOURCE_VERSION = "0.5.6";
+export const JVM_SOURCE_VERSION = "0.6.1";
 
 type SyntaxTree = ReturnType<typeof kotlin.parse>;
 type SyntaxNode = SyntaxTree["topNode"];
@@ -37,7 +37,10 @@ const typeDeclarations = new Set(["ClassDeclaration", "InterfaceDeclaration", "O
 const functions = new Set(["FunctionDeclaration", "MethodDeclaration", "ConstructorDeclaration"]);
 const sourceLimit = 2 * 1024 * 1024;
 const totalLimit = 64 * 1024 * 1024;
-const maxNodesPerFile = 200_000;
+// Bound each declaration independently. A large suite may spend at most
+// three windows in aggregate, even when it contains thousands of tiny tests.
+const declarationBudget = 200_000;
+const maxNodesPerFile = 3 * declarationBudget;
 
 type KotlinRecovery = { from: number; to: number; text: string };
 const kotlinHardKeywords = new Set([
@@ -126,7 +129,7 @@ function kotlinArgumentLambdaAt(tree: ReturnType<typeof kotlin.parse>, offset: n
     argument?.name === "Argument" && list?.name === "ArgumentList" && list.lastChild?.name === ")";
 }
 
-function parseKotlin(text: string) {
+function parseKotlinBase(text: string) {
   const recovered = recoverKotlinSetterCalls(text, kotlin.parse(text));
   const original = recovered.tree;
   const possibleLabel = /@\s*\{/u.test(text);
@@ -318,12 +321,103 @@ function javaStaticNestedTypeAccess(node: SyntaxNode): JavaTypeAccess | undefine
   return access;
 }
 
+// Apply only local, width-preserving grammar disambiguations at parser errors.
+// Tokens, source spans and graph names always come from the original text.
+// The pinned Lezer Kotlin grammar extends identifiers for these two hard
+// keywords. Retry only on an ambiguity and verify the tokenizer contract.
+// configure() returns a private copy. Never change the shared parser.
+function keywordTrial(text: string, original: SyntaxTree) {
+  type Specializer = (word:string, stack:unknown)=>number;
+  const trial = kotlin.configure({}) as typeof kotlin & {specializers?: Specializer[]};
+  const specialize = trial.specializers?.[0];
+  if (!specialize || trial === kotlin || trial.specializers?.length !== 1) return original;
+  const ids = new Map<string,number>();
+  for (const word of ["do", "when"]) {
+    const code = specialize(word, null);
+    if (!(code & 1) || trial.nodeSet.types[code >> 1]?.name !== word) return original;
+    ids.set(word,code-1);
+  }
+  trial.specializers = [(word, stack) => ids.get(word) ?? specialize(word,stack)];
+  return trial.parse(text);
+}
+
+function parseKotlin(text: string, recoveredBodies?:Set<number>) {
+  const tree = parseKotlinBase(text);
+  const patches = new Map<number,KotlinRecovery>();
+  const place=(from:number, token:string) => patches.set(from,{from,to:from+token.length,text:token});
+  let errors=0, visited=0, keyword=false, delegated=false;
+  tree.iterate({enter(ref) {
+    if (++visited>maxNodesPerFile || patches.size>256) return false;
+    if (!ref.type.isError) return;
+    errors++;
+    const node=ref.node, parent=node.parent;
+    if (!parent) return;
+    if (parent.name==="ObjectLiteral" || parent.name==="ClassBody") delegated=true;
+    if ((parent.name==="Block" && text.startsWith("while",node.from)) ||
+        (parent.name==="Call" && text.startsWith("->",node.from))) keyword=true;
+    const before=text.slice(Math.max(0,node.from-100),node.from);
+    const after=text.slice(node.from,node.from+40);
+    if (parent.name==="String" && /[(*,\-+\/]$/u.test(before) && /^\.\d/u.test(after)) {
+      kotlinFraction.lastIndex=node.from;
+      const literal=kotlinFraction.exec(text)?.[0];
+      if (literal) place(node.from,literal.length===2?"0F":"0."+"0".repeat(literal.length-2));
+    } else if (parent.name==="JumpExpression" && parent.parent?.name==="ElvisExpression" &&
+        /^return(?:@[a-zA-Z_]\w*)?$/u.test(text.slice(parent.from,node.from)) && /^[,)]/u.test(after)) {
+      place(parent.from,"null".padEnd(node.from-parent.from));
+    } else if ((parent.name==="PropertyDeclaration" || parent.name==="FunctionDeclaration") && parent.parent?.name==="ClassBody" &&
+        /^set\b[ \t]*(?:\r?\n|;|\})/u.test(after) && /;[ \t]*private[ \t]+$/u.test(before)) {
+      place(node.from-before.length+before.lastIndexOf(";"),"\n");
+    } else if (parent.name==="TypeArguments" && parent.parent?.name==="CallableReference" &&
+        /^<[ \t]*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*[ \t]*$/u.test(text.slice(parent.from,node.from)) &&
+        /^(?:&&|\|\||\*[ \t]*\d)/u.test(after)) {
+      place(parent.from,">");
+    }
+  }});
+  if (recoveredBodies && delegated && errors && visited<=maxNodesPerFile) {
+    // When the delegate is a bare name the grammar may take the entire class
+    // body as a trailing lambda. Preserve supertype and original body offsets.
+    tree.iterate({enter(ref) {
+      if (ref.name!=="DelegatedSuperType" || patches.size>=256) return;
+      const node=ref.node, by=node.getChild("by"), call=node.lastChild;
+      if (!by || call?.name!=="Call" || call.firstChild?.name!=="Identifier" ||
+          call.lastChild?.name!=="TrailingLambda" || call.firstChild.nextSibling?.name!=="TrailingLambda" ||
+          node.parent?.parent?.name!=="ObjectLiteral") return;
+      const fragment=text.slice(by.from,call.firstChild.to);
+      if (/^by[ \t]+[A-Za-z_]\w*$/u.test(fragment) &&
+          /^\s*\{\s*(?:override|private|public|protected|internal)\b/u.test(text.slice(call.firstChild.to,call.firstChild.to+120)))
+        {
+          recoveredBodies.add(call.lastChild.from);
+          place(by.from," ".repeat(fragment.length));
+        }
+    }});
+  }
+  if ((!patches.size && !keyword) || visited>maxNodesPerFile || patches.size>256) return tree;
+  const units=text.split("");
+  for (const p of patches.values()) units.splice(p.from,p.text.length,...p.text);
+  const copy=units.join("");
+  const trial=keyword ? keywordTrial(copy,tree) : parseKotlinBase(copy);
+  const remaining=kotlinParseErrors(trial);
+  return remaining!==undefined && remaining<errors ? trial : tree;
+}
+
 function analyze(path: string, text: string): FileFacts {
   if (!path.endsWith(".kt")) return analyzeSyntax(path, text, java.parse(text));
   const tree = parseKotlin(text);
   const original = analyzeSyntax(path, text, tree);
   if (!text.includes("object") || !/\bby\b/u.test(text)) return original;
-  const recovered = recoverKotlinDelegatedObjects(text, tree, parseKotlin, maxNodesPerFile);
+  let recovered = recoverKotlinDelegatedObjects(text, tree, parseKotlin, maxNodesPerFile);
+  if (!recovered && original.issue) {
+    const bodies=new Set<number>();
+    const fallback=parseKotlin(text,bodies);
+    if (!bodies.size || kotlinParseErrors(fallback)!==0) return original;
+    const verified=new Set<number>();
+    fallback.iterate({enter(n) {
+      if(n.name==="ClassBody" && n.node.parent?.name==="ObjectLiteral" && bodies.has(n.from))
+        verified.add(n.from);
+    }});
+    if (verified.size!==bodies.size) return original;
+    recovered={tree:fallback,bodies};
+  }
   if (!recovered) return original;
   const candidate = analyzeSyntax(path, text, recovered.tree, recovered.bodies);
   const position = ({ kind, location }: Declaration) => `${kind}:${location.startLine}:${location.startColumn}`;
@@ -396,11 +490,16 @@ function analyzeSyntax(path: string, text: string, tree: SyntaxTree, recoveredBo
   const httpOwners = new Map<number,string>();
   const stack: { node: SyntaxNode; owner?: Declaration; insideRecoveredBody?: boolean }[] = [{ node: tree.topNode }];
   let visited = 0;
+  let currentDeclaration = 0;
   while (stack.length) {
     const frame = stack.pop()!;
     const { node } = frame;
     let owner = frame.owner;
-    if (++visited > maxNodesPerFile) { file.issue = "Traversal node budget reached at line " + location(node).startLine; break; }
+    if (functions.has(node.name) && node.parent?.name === "ClassBody") currentDeclaration = 0;
+    if (++visited > maxNodesPerFile || ++currentDeclaration > declarationBudget) {
+      file.issue = "Traversal node budget reached at line " + location(node).startLine;
+      break;
+    }
     if (node.type.isError) {
       if (node.parent?.name === "DelegationSpecifiers" && recoveredBodies?.has(node.from)) continue;
       const literal = isKotlin ? undefined : recoveredJavaClassLiteral(text, node);
@@ -509,7 +608,12 @@ export function contributeJvmSources(builder: InMemoryGraphBuilder, workspace: G
     const file = analyze(input.path, source.text);
     claimed.add(input.path);
     files.push(file);
-    if (file.issue) failures.push({ path: input.path, extractorId: JVM_SOURCE_ID, message: file.issue });
+    if (file.issue) {
+      truncated ||= file.issue.includes("budget reached");
+      const line = Number(/at line (\d+)/u.exec(file.issue)?.[1]);
+      failures.push({ path: input.path, extractorId: JVM_SOURCE_ID, message: file.issue,
+        ...(line ? {line} : {}), code: file.issue.includes("budget reached") ? "JVM_NODE_LIMIT" : "JVM_PARSE_GAP" });
+    }
   }
   const project = workspace.identity.projectId;
   const byQualified = new Map<string, GraphEntity[]>();

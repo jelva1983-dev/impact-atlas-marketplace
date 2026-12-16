@@ -5,16 +5,18 @@ routes, database objects, and tests. Ask which callers depend on a function,
 where to look before changing it, and which tests deserve another run.
 Each answer includes evidence and flags gaps that need a source check.
 
-## What changes in 0.4.0
+## What changes in 0.5.0
 
-Each resolved change summary includes a review priority and its reasons.
-Request a mini map to see which tests to inspect first. Atlas can now trace
-some version checks through package scripts and CI. A TypeScript stack
-overflow leaves an explicit gap while other files remain available.
+A mini map now lists gaps on the target and returned paths. The status report
+separates input handling from surviving catalog evidence and explains the
+counts of unresolved relation attempts. Read the [coverage guide](docs/input-coverage-and-test-traces.md)
+before trusting a narrow impact report. The parser can now distinguish
+anonymous SQL checks, match compatible built-in routine signatures and
+recover more Kotlin class members in large tests.
 
 Maintainers can run `npm run self:check` after building to [analyze Atlas
 with Atlas](docs/self-development.md). CI compares the candidate with the
-stable v0.3.0 engine on the same checkout.
+stable v0.4.0 engine on the same checkout.
 
 ## Plan an edit with the mini map
 

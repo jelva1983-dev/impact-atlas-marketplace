@@ -30,7 +30,7 @@ import { binaryRuntimeFamily, createRuntimeMemberResolver, runtimeArrayMethods }
 import { assigned, bindingAt, constInitializer, localConstInitializedBeforeUse, objectMember, visitBounded } from "./typescript-callable-values.js";
 
 export const TYPESCRIPT_EXTRACTOR_ID = "typescript-ast";
-export const TYPESCRIPT_EXTRACTOR_VERSION = "0.36.67";
+export const TYPESCRIPT_EXTRACTOR_VERSION = "0.37.0";
 export const TYPESCRIPT_EXTRACTOR_DIAGNOSTIC_PRODUCER_VERSION = "2";
 export const TYPESCRIPT_PARSER_VERSION = ts.version;
 
@@ -4496,6 +4496,8 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
   const parseFailures = parseDiagnostics.map((diagnostic) => ({
     path: input.path,
     extractorId: TYPESCRIPT_EXTRACTOR_ID,
+    code: "TS"+diagnostic.code,
+    ...(diagnostic.start===undefined ? {} : {line:sourceFile.getLineAndCharacterOfPosition(diagnostic.start).line+1}),
     message: diagnosticMessage(diagnostic)
   }));
 

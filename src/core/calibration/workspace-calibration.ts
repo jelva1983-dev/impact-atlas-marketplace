@@ -386,7 +386,9 @@ export function buildCapabilityMatrix(
   add("file_discovery", "supported", "Git-backed bounded file discovery and identities are available.", { componentId: "git-workspace", componentVersion: "1" });
   const parsingStatus: CalibrationCapabilityStatus = index.scope.extractors.some((item) => item.status === "failed")
     ? "failed"
-    : index.scope.parseFailures.length > 0 || index.scope.extractors.some((item) => item.status === "partial")
+    // Lexical workspace links do not supply a language parser.
+    : index.scope.parseFailures.length > 0 || index.scope.extractors.some((item) =>
+        item.status === "partial" && item.extractorId !== "static-workspace-inputs")
       ? "partial"
       : ts
         ? "supported"

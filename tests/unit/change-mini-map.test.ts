@@ -1,3 +1,4 @@
+import { migrationReview } from "../../src/core/application/migration-review.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -340,4 +341,61 @@ it("keeps an old snapshot from validating changed text and never treats shadowin
   expect(plan.pageProof).toBeUndefined();
   const report=summarizeImpact(i,[target],4,160,false,{miniMap:true}).reports[0];
   expect(report).toMatchObject({miniMap:{state:"unsupported_or_unavailable"}});
+});
+
+it("keeps valid Kotlin comparisons, labeled Elvis jumps, accessors and control flow in the class",()=>{
+  const r=repo(true);
+  r.save("android/app/src/main/java/demo/Check.kt",[
+    "package demo",
+    "class Check {",
+    "  var seen = 0; private set",
+    "  fun check(a:Int,b:Int) {",
+    "    do { seen++ } while (seen < b && a > 0)",
+    "    val z = when (a) { 0 -> { 1 }; else -> 2 }",
+    "    runCatching { listOf(a ?: return@runCatching, z) }",
+    "    listOf(.002,-.001)",
+    "  }",
+    "  fun last() = seen",
+    "}"
+  ].join("\n"));
+  r.save("android/app/src/main/java/demo/Broken.kt","package demo\nclass Broken { fun clipped( ");
+  const index=r.index();
+  expect(index.scope.parseFailures.some(f=>f.path.endsWith("Check.kt"))).toBe(false);
+  expect(index.scope.parseFailures.some(f=>f.path.endsWith("Broken.kt"))).toBe(true);
+  expect(index.graph.entities.some(e=>e.name.endsWith(".last"))).toBe(true);
+});
+
+it("surfaces conditional and dynamic DDL as review leads without creating graph facts",()=>{
+  const r=repo(true);
+  const old="supabase/migrations/20260101000000_a.sql", recent="supabase/migrations/20260101000001_b.sql";
+  r.save(old,["DO $$ BEGIN","IF fresh THEN","CREATE VIEW public.visible AS SELECT 1;","END IF;","END $$;"].join("\n"));
+  r.save(recent,["ALTER VIEW public.visible SET (security_invoker = on);",
+    "DO $$ BEGIN","raw := pg_get_functiondef('public.source()'::regprocedure);",
+    "EXECUTE replace(raw,'public.source','public.copy');","END $$;",
+    "ALTER FUNCTION public.copy() OWNER TO postgres;"].join("\n"));
+  const current=r.index();
+  const base={path:recent,extractorId:"postgres",message:"test"};
+  const result=migrationReview([
+    {...base,line:1,code:"POSTGRES_SOURCE_MISSING_IDENTITY"},
+    {...base,line:6,code:"POSTGRES_SOURCE_ATOMIC_TRANSITION_REJECTED"}
+  ],current.workspace);
+  expect(result[0]).toMatchObject({candidatePath:old,candidateLine:3,hint:"conditional_ddl_candidate"});
+  expect(result[1]).toMatchObject({candidatePath:recent,candidateLine:4,hint:"dynamic_ddl_candidate"});
+  r.save(old,"-- file changed");
+  expect(migrationReview([{...base,line:1,code:"POSTGRES_SOURCE_MISSING_IDENTITY"}],current.workspace)[0])
+    .not.toHaveProperty("candidatePath");
+});
+
+it("indexes a local CI candidate without granting runtime certainty or admitting an archived JVM copy",()=>{
+  const r=repo(true);
+  r.save(".github/workflows/build.yml","steps:\n  - run: python runner.py\n");
+  r.save("runner.py","import tool\n");
+  r.save("tool.py","def test(): pass\n");
+  r.save("docs/ux/evidence/demo/before/android/Foo.kt","class Before");
+  const index=r.index();
+  const file=index.graph.entities.find(e=>e.name==="runner.py"&&e.kind==="file");
+  expect(file).toBeDefined();
+  expect(index.graph.edges.some(e=>e.source===file!.id&&e.relation==="references"&&e.evidence.every(v=>v.confidence==="may"))).toBe(true);
+  expect(index.graph.entities.some(e=>e.name==="Before")).toBe(false);
+  expect(inputCoverage(index.scope).stages).toMatchObject({static_partial:3,archive:1});
 });

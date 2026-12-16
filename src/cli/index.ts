@@ -507,7 +507,7 @@ async function main(): Promise<void> {
         published: published.published,
         snapshotId: published.index.graph.snapshotId,
         scope: published.index.scope,
-        inputCoverage: inputCoverage(published.index.scope),
+        inputCoverage: inputCoverage(published.index.scope,published.index.relationDiagnosticAvailability),
         completeness: published.index.completeness,
         statistics: withoutIndexPerformance(published.index.statistics),
         databaseReferenceDiagnostics:
@@ -542,7 +542,7 @@ async function main(): Promise<void> {
                 ? "compatible" : "incompatible",
               snapshotId: current.graph.snapshotId,
               scope: current.scope,
-              inputCoverage: inputCoverage(current.scope),
+              inputCoverage: inputCoverage(current.scope,current.relationDiagnosticAvailability),
               testObservations: observationsActive ? store.testTraceTotals(current.graph.snapshotId) : {runs:0,pairs:0},
               completeness: current.completeness,
               statistics: withoutIndexPerformance(current.statistics),

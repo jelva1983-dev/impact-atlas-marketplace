@@ -1,6 +1,6 @@
 {
   "name": "impact-atlas",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Evidence-backed dependency and change-impact analysis for Codex.",
   "author": {
     "name": "Impact Atlas Contributors"

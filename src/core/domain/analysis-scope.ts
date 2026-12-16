@@ -20,6 +20,12 @@ export interface ParseFailure {
   readonly path: string;
   readonly extractorId: string;
   readonly message: string;
+  readonly line?: number;
+  readonly endLine?: number;
+  readonly code?: string;
+  readonly hint?: string;
+  readonly candidatePath?: string;
+  readonly candidateLine?: number;
 }
 
 export interface SkippedInput {

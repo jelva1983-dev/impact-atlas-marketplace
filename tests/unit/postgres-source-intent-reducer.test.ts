@@ -4344,3 +4344,35 @@ describe("reduceSupabaseSourceIntent", () => {
     );
   });
 });
+
+describe("0.5.0 SQL identity regression cases", () => {
+  function replay(...sql:string[]) {
+    return reduce(fixture([{version:"20261216000000",name:"sql_identity",sql:sql.join("\n")}])).catalog;
+  }
+  it("keeps distinct and repeated anonymous checks in one statement",()=>{
+    const result=replay("CREATE TABLE public.items (a integer, b integer, CHECK(a>b), CHECK(a<b), CHECK(a>b));");
+    expect(result.objects.filter(o=>o.kind==="constraint")).toHaveLength(3);
+    expect(result.diagnostics).not.toContainEqual(expect.objectContaining({code:"POSTGRES_SOURCE_CREATE_CONFLICT"}));
+  });
+  it("still reports a real duplicate explicit name",()=>{
+    const result=replay("CREATE TABLE public.items (a integer, CONSTRAINT positive CHECK(a>0), CONSTRAINT positive CHECK(a>1));");
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({code:"POSTGRES_SOURCE_CREATE_CONFLICT"}));
+  });
+  it.each([["int","integer"],["varchar(20)","character varying"],["int[]","integer[]"]])(
+    "binds %s through equivalent built-in %s without dropping provenance",(declared,altered)=>{
+      const result=replay("CREATE FUNCTION public.probe(a "+declared+") RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;",
+        "ALTER FUNCTION public.probe("+altered+") SET search_path = public;");
+      expect(result.objects.some(o=>o.kind==="function"&&o.identity.name==="probe")).toBe(true);
+      expect(result.diagnostics).not.toContainEqual(expect.objectContaining({code:"POSTGRES_SOURCE_MISSING_IDENTITY"}));
+    });
+  it("keeps array and scalar overloads independent",()=>{
+    const result=replay("CREATE FUNCTION public.probe(a int[]) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;",
+      "ALTER FUNCTION public.probe(integer) SET search_path = public;");
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({code:"POSTGRES_SOURCE_MISSING_IDENTITY"}));
+  });
+  it("keeps unknown dynamic ownership blocking",()=>{
+    const result=replay("ALTER FUNCTION public.unresolved(integer) OWNER TO postgres;");
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({code:"POSTGRES_SOURCE_ATOMIC_TRANSITION_REJECTED"}));
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({code:"POSTGRES_SOURCE_OWNERSHIP_TARGET_UNPROVEN"}));
+  });
+});

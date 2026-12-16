@@ -1,3 +1,4 @@
+import { localGaps } from "./input-coverage.js";
 import type { AtlasIndex } from "./atlas-engine.js";
 import type { GraphEntity } from "../domain/index.js";
 import { readBoundedTypeScriptSource } from "../workspace/bounded-workspace-file.js";
@@ -220,11 +221,12 @@ function checkPin(pin: MapPin, lookup?: PinLookup) {
 
 export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: string,
   rows: readonly Row[], options: MapOptions, scope: MapScope, outcomes?: ReadonlyMap<string, string>) {
+  const inputGaps = localGaps(index.scope,target,rows.map(r=>r.path));
   const data = entity.kind === "symbol" && index.scope.overlayFreshness === "fresh"
     ? collect(index, target, entity.name) : undefined;
   if (!data) {
     if (options.mapCursor) throw new RangeError("No current map for this cursor.");
-    return { state: "unsupported_or_unavailable" as const, followUp: "inspect_source", mode: "manual" as const };
+    return { inputGaps, state: "unsupported_or_unavailable" as const, followUp: "inspect_source", mode: "manual" as const };
   }
   const { local, tests, routes, scan, pin } = data;
   const testsByPath = new Map(tests.map(t => [t.path, t]));
@@ -270,7 +272,7 @@ export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: s
   // candidates, weak bindings, omissions, or a request for behavior verification.
   if (automatic && !reasons.length && tests.length === 1 && inventory.length <= 4 && !outcomes) {
     if (options.mapCursor !== undefined) throw new RangeError("No map continuation for a focused selection.");
-    return { state: "focused" as const, mode: "B" as const, scan: {...scan,inventoryReused}, checkpoint: status,
+    return { inputGaps, state: "focused" as const, mode: "B" as const, scan: {...scan,inventoryReused}, checkpoint: status,
       directCheck: tests[0]!.path, graphOnlyChecks: inventory.filter(file=>!testsByPath.has(file)),
       checks: inventory.length, nextCursor: null, proof,
       review: { required: true, reasons: ["verify_behavior", ...(index.completeness.state !== "complete" ? ["graph_gaps"] : [])] } };
@@ -284,7 +286,7 @@ export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: s
   if (options.mapCursor !== undefined && (!match || match[1] !== pageKey || !offset ||
     offset % pageSize || offset >= inventory.length)) throw new RangeError("Invalid map cursor for this scope.");
   return structuredClone({
-    mode: "C" as const, selectionReasons: automatic ? reasons : ["forced"],
+    inputGaps, mode: "C" as const, selectionReasons: automatic ? reasons : ["forced"],
     state: "static_only" as const, scan: {...scan,inventoryReused}, checkpoint: unexamined ? "scan_incomplete" : status,
     review: { required: true, reasons: [
       ...(unexamined ? ["scan_gaps"] : []),

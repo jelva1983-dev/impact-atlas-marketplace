@@ -2,3 +2,7 @@ plugins/impact-atlas/** -text
 plugins/impact-atlas/releases/**/hooks/refresh.cjs -whitespace
 # Preserve upstream license blocks and string contents in generated bundles.
 plugins/impact-atlas/releases/**/server/chunk-*.mjs -whitespace
+# Source files copied byte-for-byte into the marketplace plugin.
+LICENSE text eol=lf
+src/plugins/impact-atlas/** text eol=lf
+src/adapters/needle3/rank-symbols.py text eol=lf

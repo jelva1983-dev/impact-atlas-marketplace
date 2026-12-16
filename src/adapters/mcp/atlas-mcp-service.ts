@@ -291,7 +291,7 @@ export class AtlasMcpService {
       parseFailures: current.scope.parseFailures.slice(0, 3),
       skippedInputs: current.scope.skippedInputs.slice(0, 3)
     }) : boundedReceiptScope(current.scope);
-    const counts = inputCoverage(current.scope);
+    const counts = inputCoverage(current.scope,current.relationDiagnosticAvailability);
     const compatible = current.catalogGraphCurrent && isCompatibleBuiltInMetadata(current, this.#relationDiagnosticMode);
     const completeness = input.compact ? {
       ...current.completeness,
@@ -738,7 +738,7 @@ export class AtlasMcpService {
       const result = this.#bounded({
         published: true as const,
         snapshotId: published.index.graph.snapshotId,
-        inputCoverage: inputCoverage(published.index.scope),
+        inputCoverage: inputCoverage(published.index.scope,published.index.relationDiagnosticAvailability),
         scope,
         completeness:
           scope === published.index.scope

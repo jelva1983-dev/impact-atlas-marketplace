@@ -1,3 +1,5 @@
+import { migrationReview } from "./migration-review.js";
+import { archivedCopy, auxiliaryVersion, auxiliaryId, linkWorkspaceInputs } from "./workspace-inputs.js";
 import { contributeJvmSources, JVM_SOURCE_ID, JVM_SOURCE_VERSION } from "./jvm-source-graph.js";
 import type {
   AnalysisProfile,
@@ -532,9 +534,10 @@ export class AtlasEngine {
         applicationQueryCount: applicationQueries?.queries.length ?? 0
       }
     });
-    const jvmInputs = workspace.inputs.filter((item) => item.state === "present" && /\.(?:kt|java)$/u.test(item.path));
+    const jvmInputs = workspace.inputs.filter((item) => item.state === "present" && !archivedCopy(item.path) && /\.(?:kt|java)$/u.test(item.path));
     const compilerLibraryVersion = verifiedTypeScriptLibraryVersion();
     const databaseSnapshotKeys = [
+      auxiliaryId+"@"+auxiliaryVersion,
       `typescript-compiler-libraries:${compilerLibraryVersion}`,
       ...(jvmInputs.length ? [`${JVM_SOURCE_ID}@${JVM_SOURCE_VERSION}`] : []),
       ...(postgresBaselineId === undefined ? [] : [`postgres-baseline:${postgresBaselineId}`]),
@@ -745,6 +748,7 @@ export class AtlasEngine {
     });
     observer?.enter("graph_finalization");
     const graphFinalizationStarted = performance.now();
+    const auxiliary = linkWorkspaceInputs(builder,workspace,profiles);
     const graph = builder.build();
     const graphFinalizationDurationMs =
       performance.now() - graphFinalizationStarted;
@@ -785,6 +789,7 @@ export class AtlasEngine {
       profiles: profiles.map((profile) => profile.id),
       extractors: [
         extractorCoverage,
+        ...auxiliary.coverage,
         ...(jvmInputs.length === 0 ? [] : [{
           extractorId: JVM_SOURCE_ID, extractorVersion: JVM_SOURCE_VERSION, status: "partial" as const,
           subject: "Kotlin and Java declarations, imports, source-set tests and selected type and call references",
@@ -799,14 +804,14 @@ export class AtlasEngine {
       parseFailures: [
         ...facts.flatMap((item) => item.parseFailures),
         ...jvm.failures,
-        ...databaseCompleteness.parseFailures,
+        ...migrationReview(databaseCompleteness.parseFailures,workspace),
         ...(applicationQueries?.parseFailures ?? []),
         ...extensionResults.flatMap((result) => result.parseFailures ?? [])
       ],
       skippedInputs: skippedInputsFor(
         workspace,
         new Set([...claimedDatabasePaths, ...buildResult.jsonModulePaths])
-      ).map(item => partialInputs.get(item.path) ?? item),
+      ).map(item => partialInputs.get(item.path) ?? auxiliary.partial.get(item.path) ?? (archivedCopy(item.path) ? {...item,reason:"Archived source snapshot. Verify whether build inputs include this copy."} : item)),
       unknownRelations,
       staleEvidence: databaseCatalogs.reduce(
         (total, catalog) =>
@@ -825,7 +830,7 @@ export class AtlasEngine {
         0
       ),
       truncated:
-        jvm.truncated || (applicationQueries?.truncated ?? false) ||
+        auxiliary.truncated || jvm.truncated || (applicationQueries?.truncated ?? false) ||
         applicationQueryLinks.truncated ||
         extensionResults.some((result) => result.truncated === true),
       generatedAt: workspace.identity.generatedAt

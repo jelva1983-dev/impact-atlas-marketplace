@@ -76,7 +76,7 @@ import type {
 
 export const POSTGRES_SOURCE_INTENT_REDUCER_ID =
   "postgres-source-intent-reducer";
-export const POSTGRES_SOURCE_INTENT_REDUCER_VERSION = "0.26.15";
+export const POSTGRES_SOURCE_INTENT_REDUCER_VERSION = "0.27.0";
 export const POSTGRES_SOURCE_INTENT_DIAGNOSTIC_PRODUCER_ID =
   "postgresql_source_intent_reducer" as const;
 export const POSTGRES_SOURCE_INTENT_DIAGNOSTIC_PRODUCER_VERSION = "2" as const;
@@ -487,6 +487,7 @@ interface ResolvedName {
 }
 
 interface OperationContext {
+  readonly operationIndex?: number;
   readonly knownCommit?: true;
   readonly appliedInlineColumnAdds?: Set<number>;
   readonly routineHeaderQuotingUncertain?: true;
@@ -1733,6 +1734,15 @@ function schemaName(
     : undefined;
 }
 
+// Only fallback for built-in signatures whose entire identity is known. Keep
+// declaration spelling and provenance stable. Never guess a user-defined type.
+function sameBuiltinRoutine(a: string, b: string): boolean {
+  if (/[".]/u.test(a) || /[".]/u.test(b)) return false;
+  const left = builtinRoutineIdentity(a), right = builtinRoutineIdentity(b);
+  return !!left && !!right && left.length === right.length &&
+    left.every((type, i) => type !== undefined && type === right[i]);
+}
+
 function findSimple(
   state: MutableState,
   kind: string,
@@ -1741,21 +1751,21 @@ function findSimple(
   signature?: string
 ): MutableFact | undefined {
   incrementTestMetric("scanLookupCalls");
+  let alias: MutableFact | undefined;
+  let ambiguous = false;
   for (const fact of state.facts.values()) {
     incrementTestMetric("scanLookupVisits");
-    if (
-      fact.kind === kind &&
-      fact.identity.name === name &&
-      fact.identity.namespace.length === namespace.length &&
-      fact.identity.namespace.every((entry, index) =>
-        entry === namespace[index]
-      ) &&
-      fact.identity.signature === signature
-    ) {
-      return fact;
+    if (fact.kind !== kind || fact.identity.name !== name ||
+        fact.identity.namespace.length !== namespace.length ||
+        !fact.identity.namespace.every((entry, index) => entry === namespace[index])) continue;
+    if (fact.identity.signature === signature) return fact;
+    if (kind === "function" && signature !== undefined && fact.identity.signature !== undefined &&
+        sameBuiltinRoutine(signature, fact.identity.signature)) {
+      ambiguous ||= alias !== undefined;
+      alias = fact;
     }
   }
-  return undefined;
+  return ambiguous ? undefined : alias;
 }
 
 function findExactTopLevel(
@@ -5912,13 +5922,15 @@ function applyColumn(
 }
 
 function constraintName(
-  operation: PostgresConstraintSourceOperation
+  operation: PostgresConstraintSourceOperation, position: number
 ): string {
   return operation.constraint?.value ??
     `anonymous-${sha256(canonicalDatabaseJson({
       columns: operation.columns?.map((column) => column.value) ?? [],
       kind: operation.constraintKind ?? "unknown",
-      statementFingerprint: operation.statementFingerprint
+      statementFingerprint: operation.statementFingerprint,
+      // Separate same-column checks, including identical repeated clauses, within a statement.
+      ...(operation.constraintKind === "check" ? { position, expression: operation.definitionHash ?? null } : {})
     })).slice(0, 24)}`;
 }
 
@@ -6126,7 +6138,7 @@ function applyConstraint(
       )
     );
   }
-  const name = constraintName(operation);
+  const name = constraintName(operation, context.operationIndex ?? 0);
   const owned = [...state.facts.values()].filter((fact) =>
     fact.kind === "constraint" &&
     fact.identity.parent?.namespace[0] === table.schema &&
@@ -6142,6 +6154,8 @@ function applyConstraint(
       existing = candidate;
     } else if (operation.action !== "add" && candidates.length > 0) {
       if (candidates.length === 1 && candidate !== undefined) {
+        candidate.attributes.generatedNameReviewRequired = true;
+        candidate.attributes.generatedNamePendingAction = operation.action;
         withEvidence(candidate, {
           ...context.evidence,
           kind: "inferred",
@@ -8433,6 +8447,11 @@ function applyOwnership(
   );
   if (target === undefined) {
     degrade(state, ["source_intent.ownership"], "failed");
+    addDiagnostic(state, limits, diagnostic(
+      "POSTGRES_SOURCE_OWNERSHIP_TARGET_UNPROVEN", "warning",
+      "Ownership target is absent from accepted state. Check dynamic or conditional definitions and overloads.",
+      context.location
+    ));
     recordMechanicalReason(
       state,
       "PG_SOURCE_OWNERSHIP_TARGET_ABSENT"
@@ -9871,7 +9890,7 @@ function processMigration(
         const operationContext = conditionalCreateGroupContext(
           state,
           parsed.operations[0],
-          { evidence, location: scanned.location,
+          { evidence, location: scanned.location, operationIndex,
             ...(appliedInlineColumnAdds === undefined ? {} : { appliedInlineColumnAdds }),
             ...(routineHeaderQuotingUncertain ? { routineHeaderQuotingUncertain: true as const } : {}),
             ...(routineTypeLookupUncertain || unqualifiedSourcePathUnresolved(state.localSearchPath ?? state.sessionSearchPath)

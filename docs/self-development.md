@@ -2,7 +2,7 @@
 
 Run these commands from a development checkout using the Node version in
 `.nvmrc` and the locked dependencies. The release comparison needs Python
-3.12 or newer and the history containing the pinned v0.3.0 commit.
+3.12 or newer and the history containing the pinned v0.4.0 commit.
 
 ```sh
 npm run build
@@ -18,7 +18,7 @@ a consumer workspace nor update a stored index.
 
 ## What the comparison covers
 
-The comparison compiles commit `f7ea430d4d829b0f1bd83a8f4261829e3fbdd6be`
+The comparison compiles commit `340f98872247153bac64073aaa7162144d6c57e4`
 from Git objects in a temporary directory, using the candidate's locked
 toolchain. It runs both engines on the same candidate Git snapshot.
 Both use `node:development` and analysis context `impact-atlas-self-v1`.

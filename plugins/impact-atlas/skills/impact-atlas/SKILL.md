@@ -124,6 +124,19 @@ repository self-development.
 Check `projectCoverage.workspace` for current source formats, test candidates
 and component manifest roots. Read `projectCoverage.index` for analyzer
 coverage in the selected generation. Check freshness before combining them.
+In 0.5.0, use `inputCoverage.stages` to distinguish dependency boundaries,
+archives, partially scanned inputs and migrations without surviving evidence.
+`diagnosticExamples` can include a source line and a candidate declaration.
+Check both sites. Conditional DDL, computed definitions and generated names
+remain unproved until reviewed. `distinctReports` groups matching parser
+messages. Read the producer counts for raw attempts. `relations.reasons`
+ranks unresolved attempts, including possible edges. Check `otherAttempts`.
+On each mini map read `inputGaps.gaps` and `omitted` for the target and
+reported paths. Zero local matches leaves workspace gaps open. A static script
+or manifest reference is a lead. Check build variants and test membership
+before relying on it. Recheck Kotlin behavior with the project toolchain.
+On older servers use the available fields below.
+
 Inspect `inputCoverage.byCause`, `groups`, `otherInputs`, `byExtractor` and
 `failureExamples`. Separate skipped builds, source without an extractor and
 parse errors. Ignored files may be absent. Check boundaries for the selected

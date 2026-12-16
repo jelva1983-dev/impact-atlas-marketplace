@@ -1,3 +1,4 @@
+import { auxiliaryId, auxiliaryVersion } from "../../core/application/workspace-inputs.js";
 import { standaloneRoutineVersion } from "./postgresql/standalone-routine-references.js";
 import { NODE_HTTP_EXTRACTOR_ID, NODE_HTTP_EXTRACTOR_VERSION } from "../../core/application/node-http-contributor.js";
 import { JVM_SOURCE_ID, JVM_SOURCE_VERSION } from "../../core/application/jvm-source-graph.js";
@@ -51,6 +52,7 @@ const currentExtractorVersions = new Map<string, string>([
   [NODE_HTTP_EXTRACTOR_ID, NODE_HTTP_EXTRACTOR_VERSION],
   ["postgres-standalone-routines", standaloneRoutineVersion],
   [JVM_SOURCE_ID, JVM_SOURCE_VERSION],
+  [auxiliaryId, auxiliaryVersion],
   [TYPESCRIPT_EXTRACTOR_ID, TYPESCRIPT_EXTRACTOR_VERSION],
   [APPLICATION_QUERY_DISCOVERY_ID, APPLICATION_QUERY_DISCOVERY_VERSION],
   [

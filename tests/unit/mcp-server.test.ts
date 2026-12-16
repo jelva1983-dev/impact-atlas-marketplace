@@ -546,8 +546,12 @@ describe("Impact Atlas MCP server", () => {
     const call = async (name:string, args:Record<string,unknown>={}) =>
       structured(await client.callTool({name,arguments:{root,...args}}));
     const refresh = await call("atlas_refresh");
-    expect(refresh).toMatchObject({ok:true,data:{inputCoverage:{groups:expect.arrayContaining([
-      expect.objectContaining({example:"worker.py",cause:"no_extractor"})])}}});
+    // The static scanner admits the file. The semantic Python gap remains visible.
+    expect(refresh).toMatchObject({ok:true,data:{inputCoverage:{
+      stages:expect.objectContaining({static_partial:expect.any(Number)}),
+      groups:expect.arrayContaining([expect.objectContaining({
+        example:"worker.py", cause:"other", reason:expect.stringMatching(/^Static python scan only/)
+      })])}}});
     const generation = (refresh.data as {snapshotId:string}).snapshotId;
     const start = use.indexOf("p.receive()")+1;
     const pair = {site:{path:"driver.ts",startLine:2,startColumn:start,endLine:2,endColumn:start+11},

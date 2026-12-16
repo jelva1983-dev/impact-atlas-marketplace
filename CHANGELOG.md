@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0
+
+- Separate anonymous CHECK identities, match unambiguous built-in function type aliases and surface uncertain constraint renames and dynamic ownership targets for review.
+- Keep conditional and constructed DDL candidates separate from proven schema facts. Preserve SQL diagnostic locations and producer receipts.
+- Retry selected Kotlin grammar ambiguities with original offsets and a bounded declaration traversal. Isolate historical JVM copies in evidence snapshots.
+- Link literal workspace references in CI, Gradle, Android manifests, Python, PowerShell and selected configuration files as possible dependencies.
+- Report input stages, attempted relation counts and gaps on mini-map paths. Rebuild the index in a separate state directory when upgrading.
+
 ## v0.4.0
 
 - Isolate TypeScript call-stack exhaustion and oversized inputs to the affected file. Preserve snapshot errors and report incomplete coverage.
