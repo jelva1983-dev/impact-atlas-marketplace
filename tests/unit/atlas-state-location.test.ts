@@ -14,7 +14,8 @@ import {
   inspectExplicitAtlasStatePath,
   prepareAtlasStateLocation,
   prepareExplicitAtlasStatePath,
-  resolveAtlasStateLocation
+  resolveAtlasStateLocation,
+  reserveRefresh
 } from "../../src/adapters/sqlite/atlas-state-location.js";
 import type {
   WorkspaceIdentity
@@ -57,6 +58,35 @@ function identity(
 }
 
 describe("application-owned Atlas state location", () => {
+  it("reserves expensive refresh across connections and releases it on close", () => {
+    const repo = temporary("atlas-lock-test-");
+    const stateHome = temporary("atlas-lock-home-");
+    const first = prepareAtlasStateLocation(identity(repo), {stateHome});
+    const second = prepareAtlasStateLocation(identity(repo,"project:one","worktree:other"), {stateHome});
+    const release = reserveRefresh(first);
+    expect(release).toBeTypeOf("function");
+    try {
+      expect(reserveRefresh(first)).toBeUndefined();
+      const different = reserveRefresh(second);
+      expect(different).toBeTypeOf("function");
+      different?.();
+    } finally { release?.(); }
+    const next = reserveRefresh(first);
+    expect(next).toBeTypeOf("function");
+    next?.();
+    expect(readdirSync(repo)).toEqual([]);
+  });
+
+  it("rejects linked refresh guards without touching the linked file", () => {
+    const repo = temporary("atlas-link-test-");
+    const stateHome = temporary("atlas-link-home-");
+    const location = prepareAtlasStateLocation(identity(repo), {stateHome});
+    const sentinel = path.join(repo, "sentinel");
+    writeFileSync(sentinel, "user data");
+    linkSync(sentinel, path.join(location.workspaceDirectory, "refresh-guard.sqlite"));
+    expect(() => reserveRefresh(location)).toThrow("unsafe database file");
+  });
+
   it("derives a deterministic opaque per-worktree path outside the repository", () => {
     const repository = temporary("atlas-state-repository-");
     const stateHome = temporary("atlas-state-home-");

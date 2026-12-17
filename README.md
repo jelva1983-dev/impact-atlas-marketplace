@@ -5,7 +5,15 @@ routes, database objects, and tests. Ask which callers depend on a function,
 where to look before changing it, and which tests deserve another run.
 Each answer includes evidence and flags gaps that need a source check.
 
-## What changes in 0.7.0
+## What changes in 0.8.0
+
+Install Impact Atlas for a project once. Codex receives persistent
+instructions before edits. The agent checks the current worktree, requests
+a map for the target and reports gaps. Delegated agents get the same
+guidance. See [project setup](docs/CODEX_INTEGRATION.md#install-for-a-project)
+for first-launch setup, local counters, limitations and removal.
+
+## Changes in 0.7.0
 
 Start with the exact caller. The mini map shows its unresolved sites first
 and moves reported failures to the first available test slots. For Supabase
@@ -43,7 +51,7 @@ recover more Kotlin class members in large tests.
 
 Maintainers can run `npm run self:check` after building to [analyze Atlas
 with Atlas](docs/self-development.md). CI compares the candidate with the
-stable v0.6.0 engine on the same checkout.
+stable v0.7.0 engine on the same checkout.
 
 ## Plan an edit with the mini map
 
@@ -79,6 +87,21 @@ upgrade and verification steps.
 If the MCP client has not authorized the exact worktree root, follow the
 explicit local MCP setup below for that root.
 
+### Add instructions to your project
+
+After installing the plugin, run the project installer from its directory.
+Use the exact absolute Git root. The command creates or updates the
+Impact Atlas block in AGENTS.md and preserves your other instructions.
+
+~~~sh
+node install.mjs --project "/absolute/path/to/repo"
+~~~
+
+Alternatively, set IMPACT_ATLAS_SETUP_ROOT to a single selected root for
+automatic setup on a trusted session start. Review the hooks in Codex
+and start a new task. Check the diff before committing team guidance.
+The first index still needs a separately authorized refresh.
+
 ## Install from a GitHub Release
 
 Use [Node.js 24](https://nodejs.org/) at version 24.15 or newer and Git
@@ -108,7 +131,7 @@ authorization instead of the startup allowlist. You can set an absolute
 on a chosen drive. Each machine builds its own indexes locally. The ZIP
 contains the skill and the MCP runtime with its required assets. The standard
 setup requires Git and Node after extraction. The optional Needle backend
-and the optional session hook can be configured separately.
+and the optional project hooks can be configured separately.
 
 ## Check the first project
 

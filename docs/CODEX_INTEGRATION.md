@@ -16,6 +16,109 @@ Atlas writes its local state outside the project. Set the absolute
 reuse the selected generation. An incremental refresh creates or updates
 the index for the authorized root and selected profile.
 
+## Install for a project
+
+Install the plugin in Codex, then select the Git project once. The project
+installer writes a managed block at the start of AGENTS.md. Run this from
+the installed plugin directory, replacing the example with the absolute
+top-level directory reported by Git.
+
+~~~sh
+node install.mjs --project "/absolute/path/to/repo"
+node install.mjs --project "/absolute/path/to/repo" --check
+~~~
+
+On Windows, use an absolute path such as "D:\Projects\Shop". From the
+Marketplace repository use "node plugins/impact-atlas/install.mjs" instead
+of "node install.mjs". You can also ask Codex once to enable the installed
+Impact Atlas plugin for this exact project and add its AGENTS.md block.
+Review the change and start a new local task. The instruction is available
+to everyone who checks out the file once your team chooses to commit it.
+
+For automatic setup at first launch, set IMPACT_ATLAS_SETUP_ROOT in the
+trusted environment of the Codex process to the exact canonical root of
+one selected project. Review the bundled hooks and start a session there.
+SessionStart runs the same idempotent installer only in that worktree.
+Clear the variable after setup, including before removal. Setting it in
+an MCP server's private environment alone does not configure command hooks.
+Installing the plugin globally never grants write access to arbitrary projects.
+
+The installer preserves existing text, UTF-8 BOM, line endings and local
+edits outside its block. It rejects ambiguous markers, link targets,
+a nonempty AGENTS.override.md, a subdirectory or an oversized result.
+If you have custom instruction limits, nested overrides or templates,
+check that the block is visible in the actual working directory. Reinstall
+to upgrade an untouched block. To remove only its instructions, use
+
+~~~sh
+node install.mjs --project "/absolute/path/to/repo" --remove
+~~~
+
+Removal leaves other content and local indexes in place. Setup changes the
+Git working tree. Review the diff before starting a new index. Only grant
+the exact workspace roots you intend to use. The installer cannot authorize
+MCP, trust hooks, start an index or change your Git history.
+
+## Automatic agent workflow
+
+Start a fresh local Codex session after setup. In Settings > Hooks or
+/hooks in the CLI, review the plugin hooks before enabling them.
+Codex can require review again when a bundled script changes. The AGENTS.md
+instructions and the installed skill still work independently of hooks.
+
+1. SessionStart checks project selection and supplies startup guidance.
+   UserPromptSubmit and SubagentStart give scoped instructions to the
+   current task and delegated work. Unrelated requests can skip the map.
+2. The agent calls atlas_status for the exact root. A fresh, compatible
+   generation permits a targeted atlas_impact summary with miniMap auto.
+   Review the source and tests when the graph is incomplete. A missing
+   index calls for a source check and a separate authorized refresh.
+3. PreToolUse checks the files in an apply_patch operation. PostToolUse
+   records successful status and summary evidence. A successful response
+   must match the root, worktree, revision, overlay, profiles, snapshot
+   and target. A planned path alone gives no credit. Edits invalidate
+   the current proof. Stop and SubagentStop flag missing follow-up.
+4. Only one agent should refresh a worktree. Cold MCP refreshes for a
+   shared state directory use an independent SQLite reservation before
+   analysis. A second writer gets PROJECT_LOCKED. The reservation closes
+   on exit, including a process crash. Existing publication checks still
+   protect the graph. The hooks never call refresh or launch a full build.
+
+By default, guidance is advisory. In a trusted local environment,
+IMPACT_ATLAS_ENFORCE=1 requests a single retry before an unchecked
+apply_patch and a bounded completion reminder. A missing or incompatible
+map leaves source review available. This workflow does not cover every
+possible shell write. Hooks cannot force the model to reason correctly.
+
+### Local observations
+
+~~~sh
+node install.mjs --project "/absolute/path/to/repo" --usage
+~~~
+
+The report covers the last 30 days of observed hook events in this project.
+It counts turns, not commands. It distinguishes a status request, a
+summary for a verified target, a check before the first observed patch,
+and a check after editing. A warning counts missing evidence. The report
+cannot establish that a skill was read, tests really passed or an agent
+noticed every bug. A zero can also mean hooks are disabled or untrusted.
+
+The journal uses the user's .impact-atlas/usage-v1 directory. Override
+IMPACT_ATLAS_USAGE_HOME with a private absolute directory outside the
+project in both the hook and CLI environments. The local database stores
+hashed identities and target paths, times and counters. It retains no
+source text, tool arguments, test output, prompts or chat transcripts.
+Entries older than 30 days are pruned on the next recorded event.
+No data is uploaded. Removing the project block stops new observations
+unless the user also set IMPACT_ATLAS_GUIDE_ROOT to that exact root.
+That variable enables guidance for a read-only checkout without changing it.
+A directly configured command hook can also pass --guide-root followed
+by one absolute worktree root to hooks/guide.mjs for the same purpose.
+
+See [Codex project instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
+and [Codex hooks](https://learn.chatgpt.com/docs/hooks) for discovery,
+trust and supported events.
+
 ## Check the active graph
 
 Run `atlas_status` first and check the worktree, revision, overlay,
@@ -74,7 +177,7 @@ invalidation, pagination, and limits on source discovery.
 
 The build emits the installable plugin in `dist/plugins/impact-atlas`.
 Use the bundled server launcher and keep the accompanying package files
-together. The optional refresh hook requires explicit root authorization.
+together. Bundled command hooks use the same local Node.js installation.
 
 ## Prepare a GitHub Release
 

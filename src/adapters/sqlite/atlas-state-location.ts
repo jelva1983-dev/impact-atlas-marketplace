@@ -5,6 +5,7 @@ import {
   realpathSync,
   type Stats
 } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -160,10 +161,8 @@ function assertPrivateDirectory(
 }
 
 function assertSafeStateFile(filePath: string): void {
-  if (!existsSync(filePath)) {
-    return;
-  }
-  const metadata: Stats = lstatSync(filePath);
+  const metadata: Stats | undefined = lstatSync(filePath, { throwIfNoEntry: false });
+  if (!metadata) return;
   if (
     !metadata.isFile() ||
     metadata.isSymbolicLink() ||
@@ -304,4 +303,22 @@ export function inspectExplicitAtlasStatePath(
   assertSafeStateFiles(resolved);
   assertReadSafeState(resolved);
   return existsSync(resolved) ? resolved : undefined;
+}
+
+// The publisher's transaction protects the final write. Reserve the expensive
+// preparation separately, without holding the graph database open for writing.
+// The OS releases this SQLite reservation even if the worker crashes.
+export function reserveRefresh(location: AtlasStateLocation): (() => void) | undefined {
+  const file = path.join(location.workspaceDirectory, "refresh-guard.sqlite");
+  assertSafeStateFiles(file);
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA busy_timeout=0");
+    db.exec("BEGIN IMMEDIATE");
+    return () => db.close();
+  } catch (error) {
+    db.close();
+    if (error instanceof Error && "errcode" in error && error.errcode === 5) return undefined;
+    throw error;
+  }
 }

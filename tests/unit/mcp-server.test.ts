@@ -217,6 +217,21 @@ describe("Impact Atlas MCP server", () => {
     }
   });
 
+  it("reports contention before indexing and recovers without a parallel refresh", async () => {
+    const root = fixture();
+    const {client,stateHome} = await connect([root]);
+    const {discoverGitWorkspace} = await import("../../src/core/workspace/git-workspace.js");
+    const {prepareAtlasStateLocation,reserveRefresh} = await import("../../src/adapters/sqlite/atlas-state-location.js");
+    const location = prepareAtlasStateLocation(discoverGitWorkspace(root).identity, {stateHome});
+    const release = reserveRefresh(location);
+    expect(release).toBeDefined();
+    try {
+      const result = await client.callTool({name:"atlas_refresh",arguments:{root}});
+      expect(structured(result)).toMatchObject({ok:false,error:{code:"PROJECT_LOCKED",retryable:true}});
+    } finally {release?.();}
+    expect(structured(await client.callTool({name:"atlas_refresh",arguments:{root}})).ok).toBe(true);
+  });
+
   it("reports an unindexed workspace truthfully without requiring hooks", async () => {
     const root = fixture();
     const { client, stateHome } = await connect([root]);

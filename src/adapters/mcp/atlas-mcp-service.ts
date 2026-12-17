@@ -1,3 +1,4 @@
+import { reserveRefresh } from "../sqlite/atlas-state-location.js";
 import { sitePage } from "../../core/application/relation-sites.js";
 import { functionPage } from "../../core/application/function-page.js";
 import { inputCoverage } from "../../core/application/input-coverage.js";
@@ -692,7 +693,11 @@ export class AtlasMcpService {
     }
     let failureStage: AtlasRefreshFailureContext["failureStage"] =
       "prepare_source_intent";
+    let release: (() => void) | undefined;
     try {
+      release = reserveRefresh(resolveAtlasStateLocation(resolved.workspace.identity, this.#stateLocation));
+      if (!release)
+        throw atlasMcpError("PROJECT_LOCKED", "An Atlas refresh is already running for this worktree. Check status again after it completes.", true);
       observer?.enter("source_intent_preparation");
       const preparationStarted = performance.now();
       const prepared = prepareBuiltInSourceIntent(
@@ -810,6 +815,8 @@ export class AtlasMcpService {
         },
         receipt,
       );
+    } finally {
+      release?.();
     }
   }
 

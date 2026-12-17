@@ -11,9 +11,13 @@ const files=["SKILL.md",...readdirSync(path.join(skill,"references")).map(n=>"re
 for(const file of files) for(const target of targets) {
   assert.deepEqual(readFileSync(path.join(target,file)),readFileSync(path.join(skill,file)),file+" differs in "+target);
 }
+for(const target of targets) for(const name of ["agent-rules.mjs","install.mjs","hooks/hooks.json","hooks/guide.mjs"]) {
+  const relative=path.join("../..",name);
+  assert.deepEqual(readFileSync(path.join(target,relative)),readFileSync(path.join(skill,relative)),name+" differs in "+target);
+}
 const spec=readFileSync(path.join(skill,"SKILL.md"),"utf8");
 const id="0".repeat(24);
-for(const label of ["miniMap","mapCursor","contextCheck.mapProof","baselineGeneration","verifyAgain","testResults","pageProof",
+for(const label of ["AGENTS.md","PROJECT_LOCKED","miniMap","mapCursor","contextCheck.mapProof","baselineGeneration","verifyAgain","testResults","pageProof",
   "callerMatches","symbol_catalog_candidates","module_catalog_candidates","partial_candidates",
   "migrationReview","additionalMigrationLocations","unresolved_caller_sites","risk.reasons","testPriorities.first","contractChecks.leads","npm run self:check","scripts/compare-self.py"]) {
   assert(spec.includes(label),"Missing instruction: "+label);

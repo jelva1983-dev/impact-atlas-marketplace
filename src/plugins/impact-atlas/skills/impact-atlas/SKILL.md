@@ -1,6 +1,6 @@
 ---
 name: impact-atlas
-description: Use when a task requires project dependency mapping, change-impact analysis, deep relationship tracing, or verification that affected code, database objects, tests, jobs, and integrations were not missed.
+description: Use before code changes, bug fixes, refactors, reviews and test selection in projects using Impact Atlas. Trace dependencies, plan edits, verify callers and prevent missed tests. Skip unrelated chat.
 ---
 
 # Impact Atlas
@@ -9,7 +9,24 @@ Use Impact Atlas before editing a consumer project when the task can affect
 more than one project entity. For Impact Atlas repository self-development,
 follow the separate validation boundary below.
 
-## Priorities for 0.7.0
+## Automatic work in 0.8.0
+
+Apply the same procedure when delegated work arrives without a reminder.
+Follow the project AGENTS.md within its scope. Start with a compact status for
+the actual Git worktree. Reuse earlier facts only for a matching fresh
+snapshot. For code work, resolve the exact target and get a summary with
+miniMap auto before editing. Include known plannedFiles. Verify the relevant
+source and tests even when the map looks complete. Recheck after changes.
+For a handoff, include the root, snapshot, target, evidence gaps and tests.
+
+On missing, incompatible, stale or unauthorized state, use focused source
+and test inspection and report the gap. A PROJECT_LOCKED response means
+another refresh owns the worktree. Do not retry in a loop. A designated
+owner may refresh incrementally with authorization. Never initiate a full
+index from a hook or have several agents refresh in parallel. Describe
+the actual verification and remaining gaps before finishing.
+
+## Priorities since 0.7.0
 
 Check the running version and generation first. When callerMatches is
 positive, automatic mode C reports unresolved_caller_sites. Review those

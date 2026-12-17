@@ -142,7 +142,7 @@ const baseline = compare ? await measure(args[1],false) : undefined;
 const current = await measure(root,true);
 assert.equal(verifyGitWorkspaceFreshness(snapshot),"fresh","Checkout changed during comparison");
 if (baseline) {
-  assert.equal(baseline.version,"0.6.0");
+  assert.equal(baseline.version,"0.7.0");
   assert.equal(baseline.inputs,current.inputs);
   for (const [i,run] of current.runs.entries()) {
     assert(run.missing.length<=baseline.runs[i].missing.length);

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.0
+
+- Install scoped instructions into AGENTS.md with a reversible project command or an explicitly selected first launch.
+- Guide primary and delegated tasks before edits and after changes. Track matching map evidence locally with bounded retries and source fallback.
+- Expose per-project usage counts without collecting prompts or source code.
+- Reserve worktree refreshes across MCP processes before expensive analysis. Keep the existing five-tool API.
+
 ## v0.7.0
 
 - Show Supabase owners and up to eight distinct catalog candidates per unresolved location. Preserve uncertain confidence and identify module fallbacks.
