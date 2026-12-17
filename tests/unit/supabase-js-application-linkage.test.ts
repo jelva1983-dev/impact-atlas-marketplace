@@ -1,3 +1,4 @@
+import {beginSites, finishSites, sitePage} from "../../src/core/application/relation-sites.js";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -976,7 +977,8 @@ describe("Supabase JavaScript application linkage", () => {
     expect(projected.references[0]?.targetObjectId).toBeDefined();
 
     const builder = new InMemoryGraphBuilder("frontier-reference");
-    builder.addEntity({
+    beginSites(builder,[{path:"src/frontier-reference.ts"}]);
+    const module = builder.addEntity({
       key: moduleKey("application-project", "src/frontier-reference.ts"),
       kind: "module",
       name: "src/frontier-reference.ts",
@@ -986,7 +988,7 @@ describe("Supabase JavaScript application linkage", () => {
       builder,
       [analysis.catalog]
     );
-    contributeApplicationDatabaseReferences(
+    const contribution = contributeApplicationDatabaseReferences(
       builder,
       {
         identity: analysis.result.identity.workspace,
@@ -1007,6 +1009,11 @@ describe("Supabase JavaScript application linkage", () => {
       entity.kind === "database_object" &&
       entity.name === "app.pending_documents"
     );
+    const sites = finishSites(builder,contribution.relationDiagnostics);
+    const page = sitePage(sites,graph.snapshotId,{snapshotId:graph.snapshotId, callerId:module.id});
+    expect(page.entries).toMatchObject([{reason:"SUPABASE_REFERENCE_CONFIDENCE_MAY",
+      callerId:module.id,block:"module_catalog_candidates",candidateIds:[target?.id]}]);
+    expect(contribution.unresolvedReferences).toBe(1);
     expect(graph.edges).toContainEqual(expect.objectContaining({
       source: query?.id,
       target: target?.id,
@@ -1492,6 +1499,7 @@ describe("Supabase JavaScript application linkage", () => {
       analysis.result
     );
     const builder = new InMemoryGraphBuilder("supabase-linkage-test");
+    beginSites(builder,[{path:"src/graph.ts"}]);
     builder.addEntity({
       key: moduleKey("application-project", "src/graph.ts"),
       kind: "module",
@@ -1535,6 +1543,29 @@ describe("Supabase JavaScript application linkage", () => {
       typescriptGraph
     );
     const graph = builder.build();
+    const sites = finishSites(builder,contribution.relationDiagnostics);
+    expect(references.references[0]?.confidence).toBe("confirmed");
+    expect(sites?.total).toBe(0);
+    // Keep the same owner and catalog, then exercise the uncertain branch separately.
+    const uncertainBuilder = new InMemoryGraphBuilder("supabase-may-linkage-test");
+    beginSites(uncertainBuilder,[{path:"src/graph.ts"}]);
+    uncertainBuilder.addEntity({key:moduleKey("application-project","src/graph.ts"),kind:"module",name:"src/graph.ts"});
+    uncertainBuilder.addEntity({key:symbolKey("application-project","src/graph.ts","loadDocuments"),
+      kind:"symbol", name:"loadDocuments", attributes:{path:"src/graph.ts"}});
+    const uncertainCatalog = contributeDatabaseCatalogs(uncertainBuilder,[analysis.catalog]);
+    const uncertain = contributeApplicationDatabaseReferences(
+      uncertainBuilder, workspace, [PROFILES[0]], uncertainCatalog.objects,
+      [{...references, references:references.references.map(r=>({...r,confidence:"may" as const}))}],
+      typescriptGraph
+    );
+    const uncertainGraph = uncertainBuilder.build();
+    const page = sitePage(finishSites(uncertainBuilder,uncertain.relationDiagnostics),uncertainGraph.snapshotId,
+      {snapshotId:uncertainGraph.snapshotId,callerId:owner.id});
+    expect(page.entries).toHaveLength(1);
+    expect(page.entries[0]!.candidateIds.slice().sort()).toEqual(
+      [...new Set(graph.edges.filter(e=>e.relation==="reads").map(e=>e.target))].sort());
+    expect(page.entries[0]!.block).toBe("symbol_catalog_candidates");
+    expect(JSON.stringify(page)).not.toContain("comments(*)");
     expect(contribution.linkedReferences).toBe(1);
     expect(graph.edges.filter((edge) => edge.relation === "reads"))
       .toHaveLength(3);

@@ -25,6 +25,17 @@ The process keeps at most eight recently used selections. Each admits at most 16
 
 One ordered check inventory up to 512 KiB per selection can be reused across pages. A membership change, new generation, or incomplete scan prevents that reuse. Even on a hit, the response reads current pin and outcome data. `scan.inventoryReused`, `targetReused`, `reusedAnalyses` and `analyzed` distinguish inventory hits from per-file reuse.
 
+## Caller and failure priority in 0.7.0
+
+A positive inputGaps.callerMatches selects C for an eligible automatic
+map. Check caller sites first, then other gaps in the target file and
+affected paths. Use relation pages to cover gaps beyond the eight examples.
+Reported failures move ahead of other checks without changing the saved
+inventory. Repeat the same results on each page. A different failure set
+invalidates a pending cursor. Text covered by a reused range on a compact
+page is omitted even when a new range overlaps it. Preserve the earlier
+text or request fresh context if it has been lost.
+
 ## Limits and failure handling
 
 The map considers one top-level named declaration and direct exported wrappers. It checks named imports, destructured imports, and literal module paths passed to loader functions. TypeScript bindings distinguish lexical shadows. Module path heuristics are candidates, especially aliases, loader functions and dynamic imports. They never add a confirmed graph edge. Nonliteral paths, framework routing, arbitrary alias chains, generated code and unsupported languages require separate investigation.

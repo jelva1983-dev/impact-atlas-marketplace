@@ -147,6 +147,16 @@ export function compactContextFiles(items: readonly ProjectedSite[]) {
       item.source.split("\n").forEach((text, offset) => file.lines.set(item.range.startLine + offset, text));
     }
   }
+  // A page may mix one new site and previously verified overlapping sites.
+  // Their receipts still bind the full ranges. Only omit duplicate display
+  // lines for this exact path in this same verified page.
+  for (const file of files.values()) {
+    for (const fact of file.facts.values()) for (const site of fact.sites) {
+      if (!site.reusedRange || !site.textOnly) continue;
+      const [first,last] = site.reusedRange;
+      for (let n=first; n<=last; n++) file.lines.delete(n);
+    }
+  }
   return [...files].map(([path, file]) => ({ path, facts: [...file.facts.values()],
     ...(file.lines.size ? { source: mergeSourceLines(file.lines) } : {})
   }));

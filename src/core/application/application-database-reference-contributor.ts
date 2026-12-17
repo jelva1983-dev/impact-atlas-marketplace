@@ -128,7 +128,7 @@ export function contributeApplicationDatabaseReferences(
     `${entry.catalog.id}\u0000${entry.object.id}`,
     entry
   ]));
-  const symbolByOwnerId = new Map<string, ProjectGraph["entities"][number]>();
+  const symbolByOwnerId = new Map<string, ProjectGraph["entities"][number] | null>();
   for (const entity of typescriptGraph?.entities ?? []) {
     if (
       entity.kind !== "symbol" ||
@@ -136,13 +136,10 @@ export function contributeApplicationDatabaseReferences(
     ) {
       continue;
     }
-    symbolByOwnerId.set(
-      stableId(
-        "supabase-symbol",
-        `${entity.attributes.path}\u0000${entity.name}`
-      ),
-      entity
-    );
+    const key = stableId("supabase-symbol", `${entity.attributes.path}\u0000${entity.name}`);
+    // Repeated names in nested scopes cannot identify a unique owner.
+    const prior = symbolByOwnerId.get(key);
+    symbolByOwnerId.set(key, prior === undefined || prior?.id === entity.id ? entity : null);
   }
   let linkedReferences = 0;
   let unresolvedReferences = 0;
@@ -208,10 +205,6 @@ export function contributeApplicationDatabaseReferences(
           recordSite(builder, "supabase_application_database", diagnosticReason, reference.location);
         }
         continue;
-      }
-      if (diagnosticReason !== undefined) {
-        recordUnknown(diagnosticReason);
-        recordSite(builder, "supabase_application_database", diagnosticReason, reference.location);
       }
       const admittedProfile = profile;
       const query = builder.addEntity({
@@ -281,6 +274,17 @@ export function contributeApplicationDatabaseReferences(
       const source = scopedSymbol ?? builder.findEntityByKey(
         moduleKey(workspace.identity.projectId, reference.path)
       );
+      if (diagnosticReason !== undefined) {
+        recordUnknown(diagnosticReason);
+        // Keep the unresolved attempt. Only pass IDs admitted in this catalog
+        // and graph. The source of a contains edge can also be a module.
+        const candidates = targets.flatMap(t => t ? [t.entity.id] : []);
+        const owner = scopedSymbol ? "symbol" : source ? "module" : "unattributed";
+        const detail = candidates.length > 8 ? "partial_candidates" :
+          candidates.length ? "catalog_candidates" : "no_catalog_candidate";
+        recordSite(builder, "supabase_application_database", diagnosticReason, reference.location,
+          source?.id, owner + "_" + detail, candidates);
+      }
       if (source !== undefined) {
         builder.addEdge({
           source: source.id,

@@ -8,6 +8,15 @@ import { selfProfile, selfWorkspace } from "../dist/core/application/self-profil
 
 // Independent expectations, not generated from the candidate's graph.
 const cases = [
+  ["src/core/application/function-page.ts#functionPage",
+    ["src/cli/index.ts","src/adapters/mcp/atlas-mcp-service.ts"], ["tests/unit/coverage-v060.test.ts"]],
+  ["src/core/application/relation-sites.ts#sitePage",
+    ["src/cli/index.ts","src/adapters/mcp/atlas-mcp-service.ts"], ["tests/unit/coverage-v060.test.ts"]],
+  ["src/core/application/application-database-reference-contributor.ts#contributeApplicationDatabaseReferences",
+    ["src/adapters/database/postgresql/built-in-source-intent.ts"],
+    ["tests/unit/supabase-js-application-linkage.test.ts","tests/unit/built-in-source-intent.test.ts"]],
+  ["src/core/extraction/typescript-receiver-flow.ts#createReceiverFlow",
+    ["src/core/extraction/typescript-project-call-resolver.ts"], ["tests/unit/coverage-v060.test.ts"]],
   ["src/core/application/change-mini-map.ts#projectMiniMap",
     ["src/core/application/change-workflow.ts","src/cli/index.ts","src/adapters/mcp/atlas-mcp-service.ts"],
     ["tests/unit/change-mini-map.test.ts","tests/unit/mcp-server.test.ts"]],
@@ -43,6 +52,16 @@ async function measure(dir, candidate) {
   assert.equal(index.scope.overlayFreshness,"fresh","Working tree changed during self-check");
   assert.equal(index.scope.analysisContextId,selfProfile);
   assert.equal(index.scope.parseFailures.length,0,JSON.stringify(index.scope.parseFailures.slice(0,3)));
+  if (candidate) {
+    const ids = new Set(index.graph.entities.map(entity=>entity.id));
+    assert.equal(index.relationSites?.total,index.scope.unknownRelations);
+    assert.equal(index.relationSites?.rows.length,index.scope.unknownRelations);
+    for (const [,,file,line,,owner,,targets] of index.relationSites.rows) {
+      assert(!owner || ids.has(owner),file+":"+line+" unknown owner");
+      assert(targets.length<=8 && new Set(targets).size===targets.length);
+      for (const id of targets) assert(ids.has(id),file+":"+line+" unknown candidate");
+    }
+  }
   const runs = [];
   for (const [locator, files, tests, contracts=[]] of (focus ? [[focus,[],[]]] : cases)) {
     const ask = mapCursor => summarizeImpact(index,[locator],undefined,undefined,false,
@@ -123,7 +142,7 @@ const baseline = compare ? await measure(args[1],false) : undefined;
 const current = await measure(root,true);
 assert.equal(verifyGitWorkspaceFreshness(snapshot),"fresh","Checkout changed during comparison");
 if (baseline) {
-  assert.equal(baseline.version,"0.5.0");
+  assert.equal(baseline.version,"0.6.0");
   assert.equal(baseline.inputs,current.inputs);
   for (const [i,run] of current.runs.entries()) {
     assert(run.missing.length<=baseline.runs[i].missing.length);

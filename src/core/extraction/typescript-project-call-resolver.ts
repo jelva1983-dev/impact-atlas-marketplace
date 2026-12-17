@@ -1468,6 +1468,18 @@ export function createTypeScriptProjectCallResolver(
             return implementation === undefined ? undefined : targetOf(implementation);
           });
         });
+        // lib.dom's Window & typeof globalThis also sees node timer overloads.
+        // Narrow only an actual, unmodified DOM window binding to the Web API.
+        if (member && !bound && !call.receiverMemberModified && !call.bindingReassigned &&
+            (member.name === "setTimeout" || member.name === "setInterval") &&
+            ts.isIdentifier(member.object) && member.object.text === "window" &&
+            targets.some(t => t?.kind==="runtime" && t.packageName==="runtime:web") &&
+            targets.every(t=> t?.kind==="runtime" && (t.packageName==="runtime:node" || t.packageName==="runtime:web"))) {
+          const decls = bindingAt(checker,member.object)?.declarations;
+          const web = accepted({kind:"runtime",packageName:"runtime:web"});
+          if (web && decls?.length && decls.every(d=>trustedLibraryName(d.getSourceFile().fileName,libraryDirectory)==="lib.dom.d.ts"))
+            return completeResolution(web);
+        }
         const timerOverloads = includeNodeContracts && ts.isIdentifier(callee) &&
           (callee.text === "setTimeout" || callee.text === "setInterval") && !call.bindingReassigned &&
           targets.some(target => target?.kind === "runtime" && target.packageName === "runtime:node") &&

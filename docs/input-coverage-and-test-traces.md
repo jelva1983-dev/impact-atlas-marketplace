@@ -292,3 +292,24 @@ resulting edge remains a possible call. Compare old and new multisets of
 sites on identical inputs. Count newly covered attempts, newly introduced
 gaps, changed reasons and new call evidence separately. A net delta cannot
 by itself prove improved accuracy or reduction in software defects.
+
+## Reviewing locations in 0.7.0
+
+For each uncertain Supabase reference, follow callerId and candidateIds
+inside the same generation. A unique symbol can own a query. Ambiguous
+owner names fall back to the file module when available. The block prefix
+identifies the owner as symbol, module or unattributed. The suffix records
+catalog_candidates, partial_candidates (over eight) or no_catalog_candidate.
+Count distinct catalog objects separately from graph edges. A possible
+reference remains in the unresolved total even when it has a single target.
+
+Review inputCoverage.migrationReview for up to 32 located PostgreSQL
+reports. Each has a code, path, line and review hint. A candidatePath and
+candidateLine point to evidence worth inspecting. Follow any additional
+locations counted in additionalMigrationLocations. A generated constraint,
+conditional statement or dynamic owner change needs independent evidence.
+
+Measure progress by comparing the same input manifest, profiles, revision
+and baseline. Match every old site by producer, reason and source position
+with multiplicity. Inspect new sites, changed reasons and new call evidence
+separately. A possible static call does not prove which function ran.

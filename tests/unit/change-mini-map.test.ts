@@ -154,6 +154,28 @@ it("keeps local work focused and promotes risky edits, added loaders and missing
   expect(dynamic).toMatchObject({miniMap:{mode:"C",selectionReasons:expect.arrayContaining(["indirect_loading"])}});
 });
 
+it("brings late failures to the first page without corrupting cached order or reusing its cursor", () => {
+  const r=repo();
+  const failed="tests/zz.test.ts";
+  r.save(failed,"import {entry as send} from '../src/service'; export function verify(){send('a')}");
+  const index=r.index();
+  const read=(failure:boolean,mapCursor?:string)=>{
+    const testResults={generation:index.graph.snapshotId,files:[{path:failed,outcome:"failed" as const}]};
+    const report=summarizeImpact(index,[target],4,160,false,{miniMap:true,mapCursor,
+      ...(failure?{testResults}:{})}).reports[0]!;
+    if (!("miniMap" in report)||report.miniMap?.state!=="static_only") throw Error("Missing map");
+    return report.miniMap;
+  };
+  const regular=read(false);
+  expect(regular.nextCursor).toBeTruthy();
+  expect(read(false,regular.nextCursor!).candidates.map(c=>c.path)).toContain(failed);
+  expect(()=>read(true,regular.nextCursor!)).toThrow(/cursor/);
+  const promoted=read(true);
+  expect(promoted.candidates[0]).toMatchObject({path:failed,outcome:"failed"});
+  expect(read(true,promoted.nextCursor!).candidates.map(c=>c.path)).not.toContain(failed);
+  expect(read(false).candidates).toEqual(regular.candidates);
+},60_000);
+
 it("returns the 49th automatic check exactly once and reuses the first page analysis", () => {
   const r=repo();
   for (let i=9;i<48;i++) r.save("tests/database/extra"+i+".mjs",sample);

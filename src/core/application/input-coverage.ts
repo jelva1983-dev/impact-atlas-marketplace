@@ -41,18 +41,31 @@ export function relationBreakdown(scope:AnalysisScope, available?:RelationDiagno
     otherAttempts:sorted.slice(40).reduce((sum,r)=>sum+r.count,0)};
 }
 
-export function localGaps(scope:AnalysisScope, target:string, affected:readonly string[], sites?:import("./relation-sites.js").RelationSites) {
+export function localGaps(scope:AnalysisScope, target:string, affected:readonly string[],
+  sites?:import("./relation-sites.js").RelationSites, callerId?:string) {
   const relevant=new Set([target,...affected]);
-  const gaps: {path:string;reason:string;line?:number}[]=[];
-  let matches=0;
-  const record=(path:string,reason:string,line?:number)=>{
+  type Gap = {path:string;reason:string;line?:number;column?:number;callerId?:string;
+    block?:string;candidateIds?:readonly string[]};
+  // Keep the focus visible even when the workspace has thousands of gaps.
+  const groups: Gap[][] = [[],[],[],[]];
+  let matches=0, callerMatches=0;
+  const record=(path:string,reason:string,line?:number,column?:number,owner?:string,
+    block?:string,ids?:readonly string[])=>{
     if (!relevant.has(path)) return;
-    if (matches++<8) gaps.push({path,reason,...(line ? {line} : {})});
+    const focused=!!callerId && callerId===owner;
+    matches++;
+    if (focused) callerMatches++;
+    const bucket=groups[focused ? 0 : path===target ? 1 : !owner ? 2 : 3]!;
+    if (bucket.length < 8) bucket.push({path,reason,...(line ? {line} : {}),
+      ...(column ? {column} : {}),...(owner ? {callerId:owner} : {}),...(block ? {block} : {}),
+      ...(ids?.length ? {candidateIds:ids.slice(0,8)} : {})});
   };
   for (const f of scope.parseFailures) record(f.path,f.hint ?? f.code ?? f.extractorId,f.line);
   for (const s of scope.skippedInputs) if (s.impact==="unknown_impact") record(s.path,inputCategory(s.path,s.reason));
-  if (sites) for (const [,reason,path,line] of sites.rows) record(path,reason,line);
-  return {basis:"target_and_reported_paths" as const, matches,gaps,omitted:matches-gaps.length,
+  if (sites) for (const [,reason,path,line,column,owner,block,ids] of sites.rows)
+    record(path,reason,line,column,owner,block,ids);
+  const gaps=groups.flat().slice(0,8);
+  return {callerMatches, basis:"target_and_reported_paths" as const, matches,gaps,omitted:matches-gaps.length,
     workspaceUnknown:scope.unknownRelations,workspaceTruncated:scope.truncated};
 }
 
@@ -95,9 +108,14 @@ export function inputCoverage(scope: AnalysisScope, available?:RelationDiagnosti
   const migrationIssues = new Map<string, Set<string>>();
   const migrationCounts = new Map<string,number>();
   const examples = new Map<string,{extractorId:string; path:string}>();
+  const migrationReview: {path:string;line:number;code:string;hint:string;candidatePath?:string;candidateLine?:number}[]=[];
   for (const item of scope.parseFailures) {
     const code = item.path.endsWith(".sql") && migrationIssue(item.message);
     if (code) {
+      if (item.line) migrationReview.push({path:item.path,line:item.line,code,
+        hint:item.hint ?? "inspect_migration",
+        ...(item.candidatePath ? {candidatePath:item.candidatePath} : {}),
+        ...(item.candidateLine ? {candidateLine:item.candidateLine} : {})});
       const paths = migrationIssues.get(code) ?? new Set<string>();
       paths.add(item.path);
       migrationIssues.set(code, paths);
@@ -112,6 +130,8 @@ export function inputCoverage(scope: AnalysisScope, available?:RelationDiagnosti
   const sorted = [...groups.values()].sort((a,b) => rank(a) - rank(b) || b.count - a.count ||
     a.format.localeCompare(b.format) || a.area.localeCompare(b.area) || a.reason.localeCompare(b.reason));
   return {
+    ...(migrationReview.length ? {migrationReview:migrationReview.slice(0,32),
+      additionalMigrationLocations:Math.max(0,migrationReview.length-32)} : {}),
     stages, distinctReports:problems.size, diagnosticExamples:[...samples.values()],
     ...(diagnostics ? {relations:diagnostics} : {}),
     byCause, skipped: scope.skippedInputs.length, failures: scope.parseFailures.length,

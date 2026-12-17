@@ -9,7 +9,33 @@ Use Impact Atlas before editing a consumer project when the task can affect
 more than one project entity. For Impact Atlas repository self-development,
 follow the separate validation boundary below.
 
-## Function and relation pages in 0.6.0
+## Priorities for 0.7.0
+
+Check the running version and generation first. When callerMatches is
+positive, automatic mode C reports unresolved_caller_sites. Review those
+locations first. The eight gap examples can mix diagnostics and relations.
+Use relationPage with callerId to page through the exact symbol, then
+check the file for unattributed or module-level references.
+
+For SUPABASE_REFERENCE_CONFIDENCE_MAY, symbol_catalog_candidates indicates
+a symbol owner. With module_catalog_candidates inspect the source before
+attributing the operation to any function. A partial_candidates suffix
+means the target list was capped. Verify catalog IDs on this generation.
+Even one candidate can be uncertain. Never infer execution, permissions
+or row visibility from these hints.
+
+Review inputCoverage.migrationReview in migration order. Check the original
+DDL, candidate file and line, signatures, generated names and guards.
+Follow additionalMigrationLocations through the full diagnostics. Leave a
+conditional or dynamically constructed object open until independently
+verified. Do not execute migrations to confirm a source-only report.
+
+Retain verified ranges and combine overlapping text only within the same
+verified file. If earlier text is gone, request source again. Supply the
+same testResults on every page. Restart pagination after a failure changes
+the order. Rerun failed tests and inspect omitted checks before closure.
+
+## Function and relation pages since 0.6.0
 
 Run compact atlas_status first. Use these options only when advertised. With a
 fresh compatible snapshot use atlas_status again with compact true and one

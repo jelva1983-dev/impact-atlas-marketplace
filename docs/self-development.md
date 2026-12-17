@@ -2,7 +2,7 @@
 
 Run these commands from a development checkout using the Node version in
 `.nvmrc` and the locked dependencies. The release comparison needs Python
-3.12 or newer and the history containing the pinned v0.5.0 commit.
+3.12 or newer and the history containing the pinned v0.6.0 commit.
 
 ```sh
 npm run build
@@ -11,14 +11,14 @@ npm run self:check -- "src/core/application/change-mini-map.ts#projectMiniMap"
 python scripts/compare-self.py
 ```
 
-The first check exercises four independently selected changes. The single
+The first check exercises eight independently selected changes. The single
 target form returns a summary, the full file inventory and the map's test
 paths for that locator. Both run locally in memory. They neither authorize
 a consumer workspace nor update a stored index.
 
 ## What the comparison covers
 
-The comparison compiles commit `a0ec6b2fd687e4e08dc7070ac4cee75c622a4d1f`
+The comparison compiles commit `46fb3b2c3ec057a030e23ef77f521a8a3bb9a3ca`
 from Git objects in a temporary directory, using the candidate's locked
 toolchain. It runs both engines on the same candidate Git snapshot.
 Both use `node:development` and analysis context `impact-atlas-self-v1`.
@@ -30,6 +30,10 @@ does not opt into this filter.
 
 | Change | Independent expectations |
 | --- | --- |
+| Function page | Both interfaces and coverage tests |
+| Relation page | Both interfaces and coverage tests |
+| Application database references | PostgreSQL integration, linkage and source intent tests |
+| Receiver flow | Project call resolver and coverage tests |
 | Mini map projection | Workflow, CLI, MCP service, mini map and MCP tests |
 | Summary | Both interfaces and three direct test files |
 | Map acknowledgement | MCP service and integration test |
@@ -52,6 +56,11 @@ verification separately. A packaged file that exhausts the TypeScript call
 stack produces a file-specific parse failure in ordinary indexing. Oversized
 inputs beyond the workspace byte limit also leave a gap. A changed snapshot
 or an unrelated exception still stops the operation.
+
+For the bounded self profile the candidate must locate every unresolved
+attempt. Each recorded owner and candidate must exist in its graph.
+Larger consumer workspaces can exceed the storage limits. Inspect their
+unlocated totals separately.
 
 ## Reading the result
 

@@ -30,7 +30,7 @@ import { binaryRuntimeFamily, createRuntimeMemberResolver, runtimeArrayMethods }
 import { assigned, bindingAt, constInitializer, localConstInitializedBeforeUse, objectMember, visitBounded } from "./typescript-callable-values.js";
 
 export const TYPESCRIPT_EXTRACTOR_ID = "typescript-ast";
-export const TYPESCRIPT_EXTRACTOR_VERSION = "0.38.0";
+export const TYPESCRIPT_EXTRACTOR_VERSION = "0.39.0";
 export const TYPESCRIPT_EXTRACTOR_DIAGNOSTIC_PRODUCER_VERSION = "2";
 export const TYPESCRIPT_PARSER_VERSION = ts.version;
 
@@ -2856,6 +2856,54 @@ function extractSnapshot(input: WorkspaceInput, root: string, commonJs: boolean,
     const location = sourceLocation(sourceFile, name);
     addDeclaration(`${name.text}@${location.startLine}:${location.startColumn}`, "function", node, name);
   };
+  // Index a static member assigned to a callable after its declaration.
+  // Admit a unique direct assignment only. A lookup still needs the actual
+  // compiler signature from this initializer, never a property-name match.
+  function assignedApi() {
+    const byBinding = new Map<ts.Symbol, Map<string, ts.ArrowFunction | ts.FunctionExpression>>();
+    const unsafe = new Set<ts.Symbol>();
+    for (const statement of sourceFile.statements) {
+      if (!ts.isExpressionStatement(statement)) continue;
+      const expr = statement.expression;
+      if (!ts.isBinaryExpression(expr) || expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+          !ts.isPropertyAccessExpression(expr.left) || !ts.isIdentifier(expr.left.expression) ||
+          !ts.isIdentifier(expr.left.name) || (!ts.isArrowFunction(expr.right) && !ts.isFunctionExpression(expr.right))) continue;
+      const id = expr.left.expression;
+      const symbol = bindingAt(checker,id);
+      const owner = symbol?.valueDeclaration;
+      // The compiler merges expandos into the const symbol as identifier declarations.
+      if (!symbol || !owner || !ts.isVariableDeclaration(owner) || !ts.isVariableDeclarationList(owner.parent) ||
+          !(owner.parent.flags & ts.NodeFlags.Const) || !symbol.declarations?.every(d =>
+            d === owner || (ts.isIdentifier(d) && ts.isPropertyAccessExpression(d.parent) &&
+              d.parent.expression === d && d.getSourceFile() === sourceFile))) continue;
+      const init = owner.initializer;
+      if (!init || (!ts.isArrowFunction(init) && !ts.isFunctionExpression(init)) ||
+          init.getSourceFile()!==sourceFile || init.end > statement.getStart(sourceFile) ||
+          !ts.isVariableDeclaration(init.parent) || !ts.isIdentifier(init.parent.name) ||
+          !ts.isVariableStatement(init.parent.parent.parent) ||
+          init.parent.parent.parent.parent !== sourceFile || ["__proto__","prototype","constructor"].includes(expr.left.name.text)) continue;
+      const entries = byBinding.get(symbol) ?? new Map<string, ts.ArrowFunction | ts.FunctionExpression>();
+      if (entries.has(expr.left.name.text)) unsafe.add(symbol);
+      entries.set(expr.left.name.text, expr.right);
+      byBinding.set(symbol,entries);
+    }
+    if (!byBinding.size || !visitBounded(sourceFile,node=>{
+      if (!ts.isIdentifier(node)) return;
+      const b = bindingAt(checker,node);
+      const props = b && byBinding.get(b);
+      if (!b || !props || b.valueDeclaration === node.parent) return;
+      const use=node.parent;
+      if (ts.isCallExpression(use) && use.expression===node || ts.isTaggedTemplateExpression(use) && use.tag===node) return;
+      if (!ts.isPropertyAccessExpression(use) || use.expression!==node) { unsafe.add(b); return; }
+      if (!assigned(use) && !ts.isDeleteExpression(use.parent)) return;
+      if (!ts.isBinaryExpression(use.parent) || props.get(use.name.text)!==use.parent.right) unsafe.add(b);
+    },100_000)) return;
+    for (const [binding,members] of byBinding) {
+      if (unsafe.has(binding)) continue;
+      for (const [key,fn] of members) addDeclaration(binding.name+"."+key,"function",fn,undefined);
+    }
+  }
+  assignedApi();
   const frozenCallables = new Set<ts.Node>();
   const addInlineCallable = (input: ts.Expression, depth = 0, frozen = false): void => {
     if (depth >= 6) return;

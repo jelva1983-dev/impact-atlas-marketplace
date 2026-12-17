@@ -221,7 +221,7 @@ function checkPin(pin: MapPin, lookup?: PinLookup) {
 
 export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: string,
   rows: readonly Row[], options: MapOptions, scope: MapScope, outcomes?: ReadonlyMap<string, string>) {
-  const inputGaps = localGaps(index.scope,target,rows.map(r=>r.path),index.relationSites);
+  const inputGaps = localGaps(index.scope,target,rows.map(r=>r.path),index.relationSites,entity.id);
   const data = entity.kind === "symbol" && index.scope.overlayFreshness === "fresh"
     ? collect(index, target, entity.name) : undefined;
   if (!data) {
@@ -234,6 +234,8 @@ export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: s
   // A new test trace or verified link can change the graph projection without
   // changing the generation. Keep the ordered membership in the cache key.
   const membership = rows.map(r => [r.path,r.isTest]);
+  // Outcome is request-local. Never change cached ordering in place.
+  const failed = outcomes ? [...outcomes].filter(([,v])=>v==="failed").map(([p])=>p).sort() : [];
   const inventoryKey = stableId("inventory", JSON.stringify([pin.digest, entity.id, membership]));
   const stored = data.cache.inventory;
   const inventoryReused = !unexamined && stored?.key === inventoryKey;
@@ -251,12 +253,16 @@ export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: s
       data.cache.inventory = plan;
     else delete data.cache.inventory;
   }
-  const { graph, guards, paths: inventory } = plan;
+  const { graph, guards, paths } = plan;
+  const failedPaths = new Set(failed);
+  const inventory = failed.length ? [...paths.filter(p=>failedPaths.has(p)),
+    ...paths.filter(p=>!failedPaths.has(p))] : paths;
   const status = checkPin(pin, options.readPin);
   const proof = stableId("map-proof", JSON.stringify([index.graph.snapshotId, entity.id, pin]));
   const automatic = options.miniMap === "auto";
   const reasons = [
     ...(scope.signature ? ["signature_change"] : []),
+    ...(inputGaps.callerMatches ? ["unresolved_caller_sites"] : []),
     ...(scope.planned > 1 ? ["multiple_files"] : []),
     ...(scope.truncated || unexamined ? ["limited_scan"] : []),
     ...(routes.length || scope.incomingHttp ? ["http"] : []),
@@ -280,7 +286,7 @@ export function projectMiniMap(index: AtlasIndex, entity: GraphEntity, target: s
   if (outcomes) reasons.push("test_results");
   if (!reasons.length) reasons.push("multiple_checks");
   const pageSize = automatic ? 48 : 8;
-  const pageKey = stableId("map", JSON.stringify([index.graph.snapshotId, entity.id, pin, inventoryKey, scope, pageSize]));
+  const pageKey = stableId("map", JSON.stringify([index.graph.snapshotId, entity.id, pin, inventoryKey, scope, pageSize, failed]));
   const match = options.mapCursor && /^(map:[0-9a-f]{24})\.(\d{1,8})$/u.exec(options.mapCursor);
   const offset = match ? Number(match[2]) : 0;
   if (options.mapCursor !== undefined && (!match || match[1] !== pageKey || !offset ||

@@ -1268,7 +1268,7 @@ export function createCallableOriginResolver(
                 importedFactory(checker, origin, factoryExports) === undefined &&
                 constructedLocalMethod(checker, origin) === undefined &&
                 !isReactCall(checker, origin, "useContext") &&
-                !(contextValue && isReactCall(checker, origin, "useMemo"))) return false;
+                !isReactCall(checker, origin, "useMemo")) return false;
             const property = value.parent;
             const directReturnedInstance = ts.isNewExpression(origin) &&
               (ts.isShorthandPropertyAssignment(property) || (ts.isPropertyAssignment(property) && property.initializer === value)) &&
@@ -1300,9 +1300,11 @@ export function createCallableOriginResolver(
         }
         if (!ts.isCallExpression(value)) return false;
         if (keys.length === 0 && contractResult(value, awaited)) return true;
-        if (contextValue && isReactCall(checker, value, "useMemo")) {
+        if (isReactCall(checker, value, "useMemo")) {
           const callback = value.arguments[0] && unwrapCallExpression(value.arguments[0]);
           if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+          if (value.arguments.some(ts.isSpreadElement) || callback.parameters.length || callback.asteriskToken ||
+              callback.modifiers?.some(m=>m.kind===ts.SyntaxKind.AsyncKeyword)) return false;
           const result = factoryReturns(callback);
           let complete = result.complete;
           for (const returned of result.values) complete = collect(returned, awaited, depth + 1, keys) && complete;

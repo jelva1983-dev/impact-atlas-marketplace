@@ -16,7 +16,7 @@ import {
 } from "../workspace/git-workspace.js";
 
 export const TYPESCRIPT_FACT_CACHE_SCHEMA_VERSION = "4";
-export const TYPESCRIPT_GRAPH_SCHEMA_VERSION = "6";
+export const TYPESCRIPT_GRAPH_SCHEMA_VERSION = "7";
 
 /** Compiler declarations are a graph input. AST facts do not depend on them. */
 export function verifiedTypeScriptLibraryVersion(): string {

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.0
+
+- Show Supabase owners and up to eight distinct catalog candidates per unresolved location. Preserve uncertain confidence and identify module fallbacks.
+- Extend bounded TypeScript receiver resolution and index callable assignments. Refresh the extractor and graph identities.
+- Put caller gaps and failed tests first. Bind map cursors to failed test membership. Omit repeated verified text in overlapping context ranges.
+- Show up to 32 migration review locations with candidate coordinates. Keep migration uncertainty visible.
+- Exercise eight change scenarios against the 0.6.0 engine on the same checkout and verify owner and target membership. Update the agent skill and its packaging checks.
+
 ## v0.6.0
 
 - Store bounded, generation-specific locations for unresolved dependency attempts. Keep anonymous diagnostic summaries separate and retain counts for unlocated inputs.

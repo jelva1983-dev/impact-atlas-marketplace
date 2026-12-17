@@ -5,7 +5,19 @@ routes, database objects, and tests. Ask which callers depend on a function,
 where to look before changing it, and which tests deserve another run.
 Each answer includes evidence and flags gaps that need a source check.
 
-## What changes in 0.6.0
+## What changes in 0.7.0
+
+Start with the exact caller. The mini map shows its unresolved sites first
+and moves reported failures to the first available test slots. For Supabase
+queries, inspect the owner and possible catalog objects in the same graph.
+A single possible target still needs verification.
+
+The TypeScript resolver follows additional bounded receiver patterns.
+Compact context skips text already covered by a verified range on the page.
+Migration review lists source and candidate lines for manual inspection.
+Build a fresh generation in separate state when comparing with 0.6.0.
+
+## Changes in 0.6.0
 
 Use the snapshot id from status to list function symbols, then select a caller
 or file to inspect unresolved dependencies.
@@ -31,7 +43,7 @@ recover more Kotlin class members in large tests.
 
 Maintainers can run `npm run self:check` after building to [analyze Atlas
 with Atlas](docs/self-development.md). CI compares the candidate with the
-stable v0.5.0 engine on the same checkout.
+stable v0.6.0 engine on the same checkout.
 
 ## Plan an edit with the mini map
 

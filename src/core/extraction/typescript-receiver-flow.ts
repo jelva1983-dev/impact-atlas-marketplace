@@ -167,6 +167,13 @@ export function createReceiverFlow() {
           }
           if (!ts.isPropertyAssignment(prop)) return false;
           const impl = peel(prop.initializer);
+          if (ts.isIdentifier(impl)) {
+            const binding = bindingAt(checker,impl);
+            const init = constInitializer(binding);
+            if (!init || !callable(init) || !init.body || init.getSourceFile()!==value.getSourceFile()) return false;
+            declarations.add(init);
+            return true;
+          }
           if (!ts.isArrowFunction(impl) && !ts.isFunctionExpression(impl)) return false;
           declarations.add(impl);
           return true;
@@ -181,7 +188,7 @@ export function createReceiverFlow() {
           const exact = ts.isIdentifier(id) || (ts.isPropertyAccessExpression(id) && ts.isIdentifier(id.expression) &&
             (bindingAt(checker,id.expression)?.declarations?.some(ts.isNamespaceImport) ||
               (decl && ts.isMethodDeclaration(decl) && ts.isClassDeclaration(decl.parent) &&
-                !decl.parent.heritageClauses?.length && constructed(checker,id.expression,decl))));
+                !decl.parent.heritageClauses?.some(h=>h.token===ts.SyntaxKind.ExtendsKeyword) && constructed(checker,id.expression,decl))));
           if (exact && binding?.declarations?.length === 1 && fn && callable(fn) && fn.body && !fn.asteriskToken &&
               !fn.getSourceFile().isDeclarationFile && !value.arguments.some(ts.isSpreadElement)) {
             const asyncFn = fn.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword);
