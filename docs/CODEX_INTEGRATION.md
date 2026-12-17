@@ -179,6 +179,20 @@ The build emits the installable plugin in `dist/plugins/impact-atlas`.
 Use the bundled server launcher and keep the accompanying package files
 together. Bundled command hooks use the same local Node.js installation.
 
+## Verify an installed skill
+
+After building from source, use the following command to compare a
+standalone SKILL.md and its references with the source files and validate
+the example requests against the MCP schemas. Replace the last argument
+with the directory that contains the installed SKILL.md.
+
+~~~sh
+node scripts/verify-map-skill.mjs --standalone "/absolute/path/to/skills/impact-atlas"
+~~~
+
+The built plugin is always checked. For a second full plugin, pass its
+skill directory without the flag to check the installer and hooks too.
+
 ## Prepare a GitHub Release
 
 Use the locked Node.js dependencies and Python 3.12 or newer. After updating

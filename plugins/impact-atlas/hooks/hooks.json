@@ -82,8 +82,7 @@
             "command": "node \"${PLUGIN_ROOT}/hooks/guide.mjs\"",
             "commandWindows": "node \"%PLUGIN_ROOT%\\hooks\\guide.mjs\"",
             "timeout": 5,
-            "statusMessage": "Checking Impact Atlas project guidance",
-            "additionalContextLimit": 650
+            "statusMessage": "Checking Impact Atlas project guidance"
           }
         ]
       }
@@ -96,8 +95,7 @@
             "command": "node \"${PLUGIN_ROOT}/hooks/guide.mjs\"",
             "commandWindows": "node \"%PLUGIN_ROOT%\\hooks\\guide.mjs\"",
             "timeout": 5,
-            "statusMessage": "Checking Impact Atlas project guidance",
-            "additionalContextLimit": 650
+            "statusMessage": "Checking Impact Atlas project guidance"
           }
         ]
       }

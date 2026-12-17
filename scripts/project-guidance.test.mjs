@@ -162,6 +162,19 @@ test("manifest has the complete hook sequence and no eager refresh",()=>{
   assert(!JSON.stringify(hooks).includes("refresh.cjs"));
 });
 
+test("only events that can return additional context configure its limit",()=>{
+  const {hooks}=JSON.parse(fs.readFileSync(path.join(here,"hooks/hooks.json"),"utf8"));
+  const supported=new Set(["SessionStart","UserPromptSubmit","SubagentStart","PreToolUse","PostToolUse"]);
+  const invalid=[];
+  for(const [event,groups] of Object.entries(hooks)) {
+    for(const group of groups) for(const handler of group.hooks) {
+      if (!supported.has(event) && ("additionalContextLimit" in handler || "additional_context_limit" in handler))
+        invalid.push(event);
+    }
+  }
+  assert.deepEqual(invalid,[]);
+});
+
 test("auxiliary workflows cannot grant proof or discard matching evidence",t=>{
   const {root,event,post,status,impact,patch,info}=fixture(t);
   setup(root);post("status",status);

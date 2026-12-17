@@ -6,12 +6,25 @@ import { atlasStatusInputSchema, atlasImpactInputSchema, atlasRefreshInputSchema
 
 const root=fileURLToPath(new URL("../",import.meta.url));
 const skill=path.join(root,"src/plugins/impact-atlas/skills/impact-atlas");
-const targets=[path.join(root,"dist/plugins/impact-atlas/skills/impact-atlas"),...process.argv.slice(2)];
+const plugins=[path.join(root,"dist/plugins/impact-atlas/skills/impact-atlas")];
+const standalone=[];
+const args=process.argv.slice(2);
+for(let i=0;i<args.length;i++) {
+  if(args[i]==="--standalone") {
+    const dir=args[++i];
+    assert(dir && !dir.startsWith("--"),"--standalone needs a skill directory");
+    standalone.push(dir);
+  } else {
+    assert(!args[i].startsWith("--"),"Unexpected argument "+args[i]);
+    plugins.push(args[i]);
+  }
+}
+const targets=[...plugins,...standalone];
 const files=["SKILL.md",...readdirSync(path.join(skill,"references")).map(n=>"references/"+n)];
 for(const file of files) for(const target of targets) {
   assert.deepEqual(readFileSync(path.join(target,file)),readFileSync(path.join(skill,file)),file+" differs in "+target);
 }
-for(const target of targets) for(const name of ["agent-rules.mjs","install.mjs","hooks/hooks.json","hooks/guide.mjs"]) {
+for(const target of plugins) for(const name of ["agent-rules.mjs","install.mjs","hooks/hooks.json","hooks/guide.mjs"]) {
   const relative=path.join("../..",name);
   assert.deepEqual(readFileSync(path.join(target,relative)),readFileSync(path.join(skill,relative)),name+" differs in "+target);
 }
